@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { anioPedido, conAnio, esA4, esPedidoDePvc, nombreArchivoRps, nombreCompacto, partesPedido, sufijoDe, textoDicePvc, vaAdjunto, leerEleccion, leerNotaCorreo, NOTA_MAX } from "../planteamiento";
+import { anioPedido, conAnio, esA4, esPedidoDePvc, nombreArchivoRps, nombreCompacto, partesPedido, sufijoDe, textoDiceAcrilico, textoDicePvc, vaAdjunto, leerEleccion, leerNotaCorreo, NOTA_MAX } from "../planteamiento";
 
 describe("nombres del planteamiento", () => {
   it("parte el código de pedido", () => {
@@ -85,9 +85,10 @@ describe("lo elegido a mano al pasar", () => {
 });
 
 describe("¿pedido de PVC?", () => {
+  const rps = (ofs: { tareas: string[]; linea: string | null }[]) => ({ lonas: [], pdfs: [], ofs });
   it("lo dice la ruta: SOLDAR PVC, CORTAR PAÑOS - PVC", () => {
-    expect(esPedidoDePvc([{ tareas: ["PLANTEAR", "SOLDAR PVC"], linea: null }])).toBe(true);
-    expect(esPedidoDePvc([{ tareas: ["CORTAR PAÑOS - PVC"], linea: "" }])).toBe(true);
+    expect(esPedidoDePvc(rps([{ tareas: ["PLANTEAR", "SOLDAR PVC"], linea: null }]))).toBe(true);
+    expect(esPedidoDePvc(rps([{ tareas: ["CORTAR PAÑOS - PVC"], linea: "" }]))).toBe(true);
   });
   it("lo dice la línea del pedido, aunque la ruta no", () => {
     expect(textoDicePvc("CONFECCIONADO EN LONA POLIESTER RECUBIERTA DE PVC 580 GR/M², COLOR MARFIL.")).toBe(true);
@@ -95,14 +96,37 @@ describe("¿pedido de PVC?", () => {
   });
   it("una ventana en PVC no hace PVC al toldo acrílico", () => {
     expect(textoDicePvc("TEJIDO ACRILICO TINTADO MASA, COLOR BEIGE, CON VENTANA EN PVC TRANSPARENTE.")).toBe(false);
-    expect(esPedidoDePvc([{ tareas: ["CORTAR PAÑOS Y VENTANA", "CONFECCIONAR"], linea: "ACRILICO CON VENTANA EN PVC TRANSPARENTE" }])).toBe(false);
+    expect(esPedidoDePvc(rps([{ tareas: ["CORTAR PAÑOS Y VENTANA", "CONFECCIONAR"], linea: "ACRILICO CON VENTANA EN PVC TRANSPARENTE" }]))).toBe(false);
   });
   it("acrílico, o sin datos: no", () => {
-    expect(esPedidoDePvc([{ tareas: ["PLANTEAR", "CORTAR PAÑOS"], linea: "LONA ACRILICA MASACRIL" }])).toBe(false);
-    expect(esPedidoDePvc([])).toBe(false);
+    expect(esPedidoDePvc(rps([{ tareas: ["PLANTEAR", "CORTAR PAÑOS"], linea: "LONA ACRILICA MASACRIL" }]))).toBe(false);
+    expect(esPedidoDePvc(rps([]))).toBe(false);
     expect(textoDicePvc(null)).toBe(false);
   });
-  it("basta una OF de PVC en el pedido", () => {
-    expect(esPedidoDePvc([{ tareas: ["CORTAR PAÑOS"], linea: "ACRILICO" }, { tareas: [], linea: "FUNDA EN LONA PVC 580" }])).toBe(true);
+  it("acrílico y PVC a la vez: no (se imprime) — AR.26.05815", () => {
+    const linea = "FABRICADA EN TEJDIO ACRILICO TINTADO MASA Y PVC 580 G/M²,AMBOS COLOR NEGRO.INCLUYE VENTANA DE PVC TRANSPARENTE";
+    expect(esPedidoDePvc(rps([{ tareas: ["CORTAR PAÑOS"], linea }]))).toBe(false);
+    expect(esPedidoDePvc(rps([{ tareas: ["SOLDAR PVC"], linea: "ACRILICO" }, { tareas: [], linea: "FUNDA EN LONA PVC 580" }]))).toBe(false);
+  });
+  it("mandan las lonas asignadas en RPS, si las hay", () => {
+    const linea = "LONA POLIESTER RECUBIERTA DE PVC 580";
+    expect(esPedidoDePvc({ lonas: ["ALPHAMR04P250 LONA ALPHA 1L 580 g/m² :MARRON 204 :250 AN (580)"], pdfs: [], ofs: [] })).toBe(true);
+    expect(esPedidoDePvc({ lonas: ["ACRILI2826P120 LONA ACRILICA MASACRIL 300 :CHAMPAGNE 2826 :120 AN"], pdfs: [], ofs: [{ tareas: [], linea }] })).toBe(false);
+    expect(esPedidoDePvc({
+      lonas: ["ACRILI2170P120 LONA ACRILICA MASACRIL 300 :NEGRO 2170 :120 AN", "NS86NEGRP250 LONA NS86 2L 630 g/m² :NEGRO :250 AN (580)"],
+      pdfs: ["MATERIAL LONA PVC 580 NEGRO"], ofs: [],
+    })).toBe(false);
+  });
+  it("sin lonas asignadas, manda el texto del PDF sobre la línea", () => {
+    expect(esPedidoDePvc({ lonas: [], pdfs: ["DATOS BÁSICOS MATERIAL LONA PVC 580 MARFIL 1013 :250 AN"], ofs: [] })).toBe(true);
+    expect(esPedidoDePvc({ lonas: [], pdfs: ["MATERIAL ACR NEGRO 2170 :120 AN · OTRA TELA - LONA PVC 580 NEGRO"], ofs: [{ tareas: ["SOLDAR PVC"], linea: "PVC 580" }] })).toBe(false);
+    // El PDF sin texto (ZWCAD) no dice nada: decide RPS.
+    expect(esPedidoDePvc({ lonas: [], pdfs: [""], ofs: [{ tareas: ["SOLDAR PVC"], linea: null }] })).toBe(true);
+  });
+  it("acrílico se reconoce en sus formas", () => {
+    expect(textoDiceAcrilico("MATERIAL ACR NEGRO 2170")).toBe(true);
+    expect(textoDiceAcrilico("ACRILI2170P120")).toBe(true);
+    expect(textoDiceAcrilico("METACRILATO TRANSPARENTE")).toBe(false);
+    expect(textoDiceAcrilico("LONA PVC 580")).toBe(false);
   });
 });

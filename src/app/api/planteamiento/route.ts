@@ -3,9 +3,9 @@ import { ofsConLona } from "@/lib/server/rps";
 import { leerPersona } from "@/lib/server/personas-db";
 import { NextResponse } from "next/server";
 import { esCodigoPedido } from "@/lib/types";
-import { partesDe, vaAdjunto } from "@/lib/planteamiento";
+import { esPedidoDePvc, partesDe, vaAdjunto } from "@/lib/planteamiento";
 import { planteamientosDe } from "@/lib/server/planteamiento-pdf";
-import { pedidoEsDePvc } from "@/lib/server/pvc-db";
+import { materialDeRps } from "@/lib/server/pvc-db";
 import { leerImpresionesDe, modoImpresion, puedeImprimirEnOt } from "@/lib/server/impresion-cola";
 import { copiasCorreo, leerCorreosDe, modoCorreo } from "@/lib/server/correo-cola";
 import { getTablero } from "@/lib/data";
@@ -85,9 +85,10 @@ export async function GET(req: Request) {
   const pedido = searchParams.get("pedido") ?? "";
   if (!esCodigoPedido(pedido)) return NextResponse.json({ error: "Pedido no válido" }, { status: 400 });
   const { stockLona, sinComprobar } = stockDelPedido(pedido, searchParams.getAll("of"));
-  const [{ ficheros, aviso }, pvc, ofsLonaSinComprobar] = await Promise.all([
-    planteamientosDe(pedido), pedidoEsDePvc(pedido), lonasSinComprobar(sinComprobar),
+  const [{ ficheros, aviso }, rps, ofsLonaSinComprobar] = await Promise.all([
+    planteamientosDe(pedido), materialDeRps(pedido), lonasSinComprobar(sinComprobar),
   ]);
+  const pvc = esPedidoDePvc({ ...rps, pdfs: ficheros.flatMap((f) => (f.texto ? [f.texto] : [])) });
   return NextResponse.json(
     {
       modo: modoImpresion(),

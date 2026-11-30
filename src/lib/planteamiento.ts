@@ -71,21 +71,46 @@ export function textoDicePvc(texto: string | null | undefined): boolean {
   return /\bPVC\b/.test(t);
 }
 
+/** ¿El texto habla de acrílico? «ACR NEGRO 2170» (el campo MATERIAL del
+ *  planteamiento), «ACRILI2170P120» (el código), «TEJIDO ACRILICO»… */
+export function textoDiceAcrilico(texto: string | null | undefined): boolean {
+  return /\bACR(\b|IL)/i.test(texto ?? "");
+}
+
+/** Lo que se sabe del material de un pedido, de tres sitios. */
+export interface FuentesMaterial {
+  /** Las lonas asignadas a sus OF en RPS (código y descripción): las mismas
+   *  que mira la comprobación del stock. */
+  lonas: readonly string[];
+  /** El texto de sus PDF de planteamiento (vacío si el PDF es un dibujo sin
+   *  texto, como los de ZWCAD). */
+  pdfs: readonly string[];
+  /** La ruta y la línea de venta de cada OF. */
+  ofs: readonly { tareas: readonly string[]; linea: string | null }[];
+}
+
 /** ¿El pedido es de PVC? Así se decide que su planteamiento va ADJUNTO al
  *  correo (Iván, 10/11/2026: «vale para todo», toldos, fundas, solapas, lonas).
  *
  *  El sufijo -10 no basta: lo ponen solos remolques y puertas, y un toldo de
- *  PVC sale de Planteamientos o de ZWCAD como -1 o -2 (AR.26.05080). Ni el
- *  programa que hizo el PDF lo distingue: ZWCAD y la impresora PDF sirven
- *  igual para PVC que para acrílico. Lo que sí lo dice es RPS, medido en las
- *  OF de toldo de 2026:
- *   - la RUTA: «SOLDAR PVC», «CORTAR PAÑOS - PVC»… (115 OF; en acrílico, 1);
- *   - la LÍNEA del pedido: «lona poliéster recubierta de PVC 580…», que cubre
- *     las que no llevan tarea de PVC (fundas, ELIT, verticales…).
- *  Basta una OF: en un pedido mixto va adjunto todo, mejor de más que un PVC
- *  sin su PDF. En el aviso de pasar se puede cambiar a mano. */
-export function esPedidoDePvc(ofs: readonly { tareas: readonly string[]; linea: string | null }[]): boolean {
-  return ofs.some((of) => of.tareas.some((t) => /\bPVC\b/i.test(t)) || textoDicePvc(of.linea));
+ *  PVC sale de Planteamientos o de ZWCAD como -1 o -2 (AR.26.05080).
+ *
+ *  Si lleva acrílico Y PVC, NO es de PVC: se imprime y el correo es de
+ *  «Impreso» (Iván, 30/11/2026, con AR.26.05815: toldo acrílico con la
+ *  bambalina de lona PVC). Se mira, por este orden, y decide la primera fuente
+ *  que diga algo (Iván: «hacer un mix»):
+ *   1. las LONAS asignadas a las OF: «LONA ACRILICA…» es acrílico; cualquier
+ *      otra lona, PVC. Es lo más fiable, pero no todas las OF la tienen;
+ *   2. el texto del PDF: MATERIAL «ACR …» o «LONA PVC 580…»;
+ *   3. RPS: la línea de venta («…recubierta de PVC 580…») y la ruta
+ *      («SOLDAR PVC», «CORTAR PAÑOS - PVC»), que cubre fundas, ELIT…
+ *  En el aviso de pasar se puede cambiar a mano. */
+export function esPedidoDePvc(f: FuentesMaterial): boolean {
+  if (f.lonas.length) return !f.lonas.some(textoDiceAcrilico);
+  if (f.pdfs.some(textoDiceAcrilico)) return false;
+  if (f.pdfs.some(textoDicePvc)) return true;
+  if (f.ofs.some((of) => textoDiceAcrilico(of.linea))) return false;
+  return f.ofs.some((of) => of.tareas.some((t) => /\bPVC\b/i.test(t)) || textoDicePvc(of.linea));
 }
 
 /** Lo que se eligió a mano en el aviso de pasar, con «Cambiar lo que se

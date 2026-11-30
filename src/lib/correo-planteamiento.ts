@@ -49,10 +49,11 @@ export interface FicherosCorreo {
 const titulo = (conAdjuntos: boolean) => (conAdjuntos ? "Planteamiento" : "Impreso");
 
 /** ¿El correo es de «Planteamiento» (lleva el PDF) o de «Impreso» (avisa de lo
- *  que se imprimió)? Sin adjuntos ni nada impreso —se quitó todo a mano en el
- *  aviso de pasar— no hay nada impreso que avisar: «Planteamiento». */
+ *  que se imprimió)? Con las dos cosas —un acrílico que se imprime y un -10
+ *  adjunto—, «Impreso» (Iván, 30/11/2026). Sin nada impreso —todo adjunto, o
+ *  se quitó todo a mano en el aviso de pasar—, «Planteamiento». */
 export const esDePlanteamiento = (f: Pick<FicherosCorreo, "adjuntos" | "impresos" | "aMano">) =>
-  f.adjuntos.length > 0 || f.impresos.length + f.aMano.length === 0;
+  f.impresos.length + f.aMano.length === 0;
 
 export function asuntoCorreo(d: Pick<DatosCorreo, "pedido" | "cliente">, conAdjuntos: boolean): string {
   const t = titulo(conAdjuntos);

@@ -17,6 +17,9 @@ export interface InfoPdf {
   todoA4: boolean;
   /** El papel y la orientación de cada página, para repartirlas. */
   tamanos: PaginaPdf[];
+  /** Su texto, para saber el material (ver `esPedidoDePvc`). Vacío en los
+   *  dibujos sin texto, como los de ZWCAD. */
+  texto: string;
 }
 
 export async function leerPdf(bytes: Uint8Array): Promise<InfoPdf> {
@@ -30,13 +33,16 @@ export async function leerPdf(bytes: Uint8Array): Promise<InfoPdf> {
     const doc = await tarea.promise;
     let todoA4 = true;
     const tamanos: PaginaPdf[] = [];
+    const textos: string[] = [];
     for (let n = 1; n <= doc.numPages; n++) {
+      const pagina = await doc.getPage(n);
       // El viewport ya lleva el giro de la página: es como se ve, y como sale.
-      const { width, height } = (await doc.getPage(n)).getViewport({ scale: 1 });
+      const { width, height } = pagina.getViewport({ scale: 1 });
       if (!esA4(width, height)) todoA4 = false;
       tamanos.push({ papel: papelDe(width, height), horizontal: width > height });
+      textos.push((await pagina.getTextContent()).items.map((i) => ("str" in i ? i.str : "")).join(" "));
     }
-    return { paginas: doc.numPages, todoA4, tamanos };
+    return { paginas: doc.numPages, todoA4, tamanos, texto: textos.join(" ").replace(/\s+/g, " ").trim() };
   } finally {
     await tarea.destroy();
   }
@@ -70,6 +76,8 @@ export interface FicheroPlanteamiento {
   todoA4: boolean;
   /** Ausente en ficheros de prueba de antes: entonces se reparte por `todoA4`. */
   tamanos?: PaginaPdf[];
+  /** Ausente en ficheros de prueba de antes. */
+  texto?: string;
 }
 
 export interface Planteamientos {
@@ -116,7 +124,7 @@ export async function planteamientosDe(
   for (const [, f] of [...porSufijo].sort(([a], [b]) => Number(a.slice(1)) - Number(b.slice(1)))) {
     try {
       const info = await leerPdf(new Uint8Array(await readFile(f.ruta)));
-      ficheros.push({ ...f, paginas: info.paginas, todoA4: info.todoA4, tamanos: info.tamanos });
+      ficheros.push({ ...f, paginas: info.paginas, todoA4: info.todoA4, tamanos: info.tamanos, texto: info.texto });
     } catch (e) {
       // Un PDF roto no se imprime ni tumba la lista: se anota y se sigue.
       console.warn(`[planteamiento] no se pudo leer ${f.ruta}:`, (e as Error).message);

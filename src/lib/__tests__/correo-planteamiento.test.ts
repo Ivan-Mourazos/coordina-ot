@@ -23,7 +23,7 @@ describe("correo del planteamiento", () => {
       cuerpoCorreo(D, { adjuntos: ["AR2605023-10.pdf"], impresos: ["AR2605023-1.pdf"], aMano: [], dondeImprime: "Producción" }),
     ).toBe(
       [
-        "PLANTEAMIENTO",
+        "IMPRESO",
         "",
         "Pedido AR.26.05023 · Bar Central",
         "",
@@ -87,7 +87,7 @@ describe("versión HTML del correo", () => {
 
   it("lleva lo mismo que el texto: título, pedido, cada OF con autor y revisor, y quién lo pasó", () => {
     const h = cuerpoCorreoHtml(D, F);
-    expect(h).toContain("PLANTEAMIENTO");
+    expect(h).toContain("IMPRESO");
     expect(h).toContain("AR.26.05023");
     expect(h).toContain("Bar Central");
     expect(h).toContain("0232963");

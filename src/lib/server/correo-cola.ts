@@ -142,6 +142,8 @@ function dondeSeImprime(): string | null {
   return m === "activo" ? "Producción" : m === "ensayo" ? "la impresora de OT (prueba)" : null;
 }
 
+const textosDe = (ficheros: readonly { texto?: string }[]) => ficheros.flatMap((f) => (f.texto ? [f.texto] : []));
+
 /** Encola el correo del pase. Nunca lanza por un PDF que no se deja copiar.
  *
  *  La norma de la casa (Iván, 14/10/2026): siempre hay correo; los PDF de PVC
@@ -157,7 +159,7 @@ export async function prepararCorreo(
    *  venga, por la norma. `imprimir` vacío = no se imprime nada (y entonces el
    *  correo no puede decir «impreso»). */
   eleccion: { adjuntar?: ReadonlySet<string>; imprimir?: ReadonlySet<string> } = {},
-  esDePvc: (pedido: string) => Promise<boolean> = pedidoEsDePvc,
+  esDePvc: (pedido: string, pdfs: readonly string[]) => Promise<boolean> = pedidoEsDePvc,
 ): Promise<{ encolado: boolean; aviso: string | null }> {
   const modo = modoCorreo();
   const ts = ahora.toISOString();
@@ -170,7 +172,7 @@ export async function prepararCorreo(
     return { encolado: false, aviso };
   }
   // Un pedido de PVC adjunta todo, se llame como se llame el PDF (esPedidoDePvc).
-  const pvc = eleccion.adjuntar ? false : await esDePvc(datos.pedido);
+  const pvc = eleccion.adjuntar ? false : await esDePvc(datos.pedido, textosDe(ficheros));
   const adjunta = (n: string) => (eleccion.adjuntar ? eleccion.adjuntar.has(n) : vaAdjunto(n, datos.pedido, pvc));
   const imprime = (n: string) => (eleccion.imprimir ? eleccion.imprimir.has(n) : true);
   const paraAdjuntar = ficheros.filter((f) => adjunta(f.nombre));
@@ -302,7 +304,7 @@ export async function reenviarUltimo(
   operarioId: string,
   ahora = new Date(),
   buscar: typeof planteamientosDe = planteamientosDe,
-  esDePvc: (pedido: string) => Promise<boolean> = pedidoEsDePvc,
+  esDePvc: (pedido: string, pdfs: readonly string[]) => Promise<boolean> = pedidoEsDePvc,
 ): Promise<boolean> {
   const fila = getDb()
     .prepare("SELECT * FROM planteamiento_correo WHERE tipo = 'planteamiento' AND pedido_id = ? AND asunto IS NOT NULL ORDER BY id DESC LIMIT 1")
@@ -316,12 +318,12 @@ export async function reenviarUltimo(
     const vivas = antes.filter((f) => existsSync(f.copia)).map((f) => ({ nombre: f.nombre, ruta: f.copia }));
     // Si las copias ya se borraron al enviarse, se vuelven a buscar los PDF, y
     // solo los que van adjuntos (PVC).
-    const pvc = vivas.length === antes.length ? false : await esDePvc(pedidoId);
-    const origen = vivas.length === antes.length
-      ? vivas
-      : (await buscar(pedidoId)).ficheros
-        .filter((f) => vaAdjunto(f.nombre, pedidoId, pvc))
-        .map((f) => ({ nombre: f.nombre, ruta: f.ruta }));
+    let origen: { nombre: string; ruta: string }[] = vivas;
+    if (vivas.length !== antes.length) {
+      const { ficheros } = await buscar(pedidoId);
+      const pvc = await esDePvc(pedidoId, textosDe(ficheros));
+      origen = ficheros.filter((f) => vaAdjunto(f.nombre, pedidoId, pvc)).map((f) => ({ nombre: f.nombre, ruta: f.ruta }));
+    }
     if (origen.length === 0) return false;
     ({ copiados, fallos } = copiar(origen));
     if (copiados.length === 0) return false;

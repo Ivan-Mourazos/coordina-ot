@@ -69,7 +69,7 @@ describe("al pasar el pedido", () => {
       ficheros: ["AR2605016-10.pdf"],
       para: ["of.tecnica@toldosgomez.com", "produccion@toldosgomez.com"],
       cc: ["tamara@toldosgomez.com"],
-      asunto: "Planteamiento AR.26.05016 · Bar Central",
+      asunto: "Impreso AR.26.05016 · Bar Central",
       modo: "activo",
       pasadoPor: "ivan",
     });
@@ -288,7 +288,7 @@ describe("lo elegido a mano al pasar", () => {
     const enviados: Correo[] = [];
     await worker.vueltaCorreo(T0, vi.fn(async (c: Correo) => { enviados.push(c); }));
     expect(enviados[0].adjuntos.map((a) => a.nombre)).toEqual(["AR2605016-1.pdf"]);
-    expect(enviados[0].asunto).toBe("Planteamiento AR.26.05016 · Bar Central");
+    expect(enviados[0].asunto).toBe("Impreso AR.26.05016 · Bar Central");
     // El -10 no va adjunto: se cuenta como lo que se imprime.
     expect(enviados[0].texto).toContain("AR2605016-10.pdf");
     expect(enviados[0].texto).not.toMatch(/Adjunto.*AR2605016-10/);
