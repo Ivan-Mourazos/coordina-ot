@@ -1,5 +1,18 @@
 [
   {
+    "id": "2026-11-30",
+    "hasta": "f998c1f",
+    "cambios": [
+      {
+        "tipo": "mejor",
+        "titulo": "La columna Material dice si está asignado, reservado o pendiente de Compras, y cuándo llega",
+        "apartado": "ot",
+        "detalle": "Pasa el ratón por encima para ver qué materiales son y qué falta de cada OF.",
+        "tanda": 1
+      }
+    ]
+  },
+  {
     "id": "2026-11-27",
     "hasta": "7ca0ab8",
     "cambios": [
