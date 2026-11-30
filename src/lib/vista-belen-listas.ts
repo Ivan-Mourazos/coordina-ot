@@ -292,7 +292,8 @@ export const LISTAS_BELEN: readonly DefLista[] = [
       { clave: "cliente", titulo: "Cliente", largo: true },
       { clave: "articulo", titulo: "Artículo", largo: true },
       { clave: "lineas", titulo: "Faltan", tipo: "numero" },
-      { clave: "llega", titulo: "Llega", tipo: "fecha" },
+      // La prevista más próxima de lo que falta: la que primero se retrasa.
+      { clave: "llega", titulo: "Prevista", tipo: "fecha" },
       { clave: "situacion", titulo: "Situación", tipo: "estado" },
     ],
   },

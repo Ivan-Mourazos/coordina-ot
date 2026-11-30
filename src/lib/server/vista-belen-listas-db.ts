@@ -560,7 +560,9 @@ const SQL_DETENIDAS_MATERIAL = `
     ORDER BY pedido.fechaExigida, mo.Priority, mo.CodManufacturingOrder`;
 
 // Compras por recibir de OF no finalizadas cuyo pedido sigue sin entregar.
-// «Llega» = la fecha prevista más lejana de lo que falta.
+// «Prevista» = la fecha prevista MÁS PRÓXIMA de lo que falta: si ya pasó, hay
+// que avisar a Compras (Belén 30/11/2026; antes salía la más lejana y una
+// línea retrasada quedaba escondida detrás del resto del material).
 const SQL_COMPRAS_PENDIENTES = `
     SELECT mo.IDManufacturingOrder AS clave, mo.CodManufacturingOrder AS [of], pedido.pedido, pedido.cliente,
            mo.Priority AS prioridad, CAST(art.Description AS varchar(max)) AS articulo,
@@ -570,7 +572,7 @@ const SQL_COMPRAS_PENDIENTES = `
       AND sit.CodCompany = mo.CodCompany
     JOIN dbo.STKArticle art ON art.IDArticle = mo.IDArticle
     CROSS APPLY (
-      SELECT COUNT(*) AS lineas, MAX(l.ReceptionDate) AS llega
+      SELECT COUNT(*) AS lineas, MIN(l.ReceptionDate) AS llega
       FROM dbo.PUROrderLine l
       WHERE l.CodCompany = '001' AND l.IDManufacturingOrder = mo.IDManufacturingOrder
         AND l.Quantity > l.ReceivedQuantity
