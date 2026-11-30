@@ -5,6 +5,7 @@ import {
   agruparEntregas,
   diaConNombre,
   filtrarEntregas,
+  ordenarEntregas,
   type FiltrosEntregasBelen,
   type GrupoEntregas,
   type PedidoEntregaBelen,
@@ -20,7 +21,8 @@ import { BotonLimpiar, CabeceraOrdenable, CampoBuscar, FiltroFechas, Seleccion }
 // Ordenada por fecha, la lista va en grupos: Atrasados (plegado), Hoy, Mañana,
 // Resto de la semana, Más adelante y Sin fecha. La fecha se dice una vez: en el
 // título del grupo o en el separador del día, nunca también en la fila.
-// Ordenada por otra columna, es una tabla sola con la fecha en su columna.
+// Cada grupo se ordena por su cuenta pinchando una columna (30/11/2026): sale
+// la fecha en su columna y el resto de grupos sigue igual.
 
 // Por defecto, Arzúa: Belén no revisa las delegaciones salvo que lo pida.
 const INICIAL: FiltrosEntregasBelen = { texto: "", delegacion: "AR", desde: "", hasta: "", orden: "fechaEntrega", descendente: false };
@@ -43,11 +45,11 @@ const BOTON =
 
 
 function Cabecera({
-  filtros,
+  orden,
   conFecha,
   onOrdenar,
 }: {
-  filtros: FiltrosEntregasBelen;
+  orden: { clave: Orden; descendente: boolean };
   conFecha: boolean;
   onOrdenar: (clave: Orden) => void;
 }) {
@@ -60,7 +62,7 @@ function Cabecera({
             key={c.clave}
             clave={c.clave}
             titulo={c.titulo}
-            orden={{ clave: filtros.orden, descendente: filtros.descendente }}
+            orden={orden}
             onOrdenar={onOrdenar}
             derecha={"derecha" in c && !!c.derecha}
             className={c.ancho}
@@ -102,14 +104,16 @@ function Fila({ p, conFecha, onAbrir }: { p: PedidoEntregaBelen; conFecha: boole
 }
 
 /** Las filas de un grupo. Si el grupo abarca varios días, un separador
- *  discreto por día; Hoy y Mañana ya lo dicen en su título. */
-function FilasGrupo({ grupo, onAbrir }: { grupo: GrupoEntregas; onAbrir: (c: string) => void }) {
+ *  discreto por día; Hoy y Mañana ya lo dicen en su título. Ordenado por otra
+ *  columna, sin separadores: la fecha va en su columna. */
+function FilasGrupo({ grupo, filas, porDia, onAbrir }: { grupo: GrupoEntregas; filas: PedidoEntregaBelen[]; porDia: boolean; onAbrir: (c: string) => void }) {
+  if (!porDia) return <tbody>{filas.map((p) => <Fila key={p.of} p={p} conFecha onAbrir={onAbrir} />)}</tbody>;
   const variosDias = grupo.id === "atrasados" || grupo.id === "semana" || grupo.id === "despues";
   return (
     <tbody>
-      {grupo.pedidos.map((p, i) => (
+      {filas.map((p, i) => (
         <Fragment key={p.of}>
-          {variosDias && p.fechaEntrega && (i === 0 || p.fechaEntrega !== grupo.pedidos[i - 1].fechaEntrega) && (
+          {variosDias && p.fechaEntrega && (i === 0 || p.fechaEntrega !== filas[i - 1].fechaEntrega) && (
             <tr>
               <th colSpan={NCOL} scope="rowgroup" className="px-4 pb-1 pt-3 text-left text-[12px] font-semibold first-letter:uppercase text-text-muted">
                 {diaConNombre(p.fechaEntrega)}
@@ -123,27 +127,36 @@ function FilasGrupo({ grupo, onAbrir }: { grupo: GrupoEntregas; onAbrir: (c: str
   );
 }
 
+/** Cada grupo se ordena por su cuenta (Belén, 30/11/2026: ordenar Atrasados
+ *  sin que se deshagan Hoy, Mañana…). Sin orden propio, por día; pinchar
+ *  «Solicitada» lo devuelve ahí. */
 function TarjetaGrupo({
   grupo,
   hoy,
-  filtros,
-  onOrdenar,
   onAbrir,
 }: {
   grupo: GrupoEntregas;
   hoy: string;
-  filtros: FiltrosEntregasBelen;
-  onOrdenar: (c: Orden) => void;
   onAbrir: (c: string) => void;
 }) {
+  const [orden, setOrden] = useState<{ clave: Orden; descendente: boolean } | null>(null);
+  const filas = useMemo(() => (orden ? ordenarEntregas(grupo.pedidos, orden.clave, orden.descendente) : grupo.pedidos), [grupo.pedidos, orden]);
+  const ordenar = useCallback(
+    (clave: Orden) => setOrden((o) => (clave === "fechaEntrega" ? null : { clave, descendente: o?.clave === clave ? !o.descendente : false })),
+    [],
+  );
   const n = grupo.pedidos.length;
   const pedidos = new Set(grupo.pedidos.map((p) => p.codigo)).size;
   const cuantos = `${n} OF · ${pedidos} ${pedidos === 1 ? "pedido" : "pedidos"}`;
   const dia = grupo.id === "hoy" ? diaConNombre(hoy) : grupo.id === "manana" ? diaConNombre(grupo.pedidos[0].fechaEntrega!) : null;
   const tabla = (
     <table className="w-full table-fixed border-collapse text-[13px]">
-      <Cabecera filtros={filtros} conFecha={false} onOrdenar={onOrdenar} />
-      <FilasGrupo grupo={grupo} onAbrir={onAbrir} />
+      <Cabecera
+        orden={orden ?? { clave: "fechaEntrega", descendente: grupo.id === "atrasados" }}
+        conFecha={orden !== null}
+        onOrdenar={ordenar}
+      />
+      <FilasGrupo grupo={grupo} filas={filas} porDia={orden === null} onAbrir={onAbrir} />
     </table>
   );
   const titulo = (
@@ -161,7 +174,7 @@ function TarjetaGrupo({
         <summary className="flex cursor-pointer list-none items-center gap-2 rounded-3xl px-4 py-3 focus:outline-none focus-visible:ring-2 focus-visible:ring-focus [&::-webkit-details-marker]:hidden">
           <span aria-hidden className="text-text-muted transition-transform group-open:rotate-90 motion-reduce:transition-none">▸</span>
           {titulo}
-          <span className="ml-auto text-[12px] text-text-muted">Del más reciente al más antiguo</span>
+          {orden === null && <span className="ml-auto text-[12px] text-text-muted">Del más reciente al más antiguo</span>}
         </summary>
         <div className="pb-2">{tabla}</div>
       </details>
@@ -212,18 +225,11 @@ export function EntregasBelen({
 
   const hoy = hoyEnOficina();
   const filas = useMemo(() => filtrarEntregas(pedidos ?? [], filtros), [pedidos, filtros]);
-  const enGrupos = filtros.orden === "fechaEntrega" && !filtros.descendente;
-  const grupos = useMemo(() => {
-    if (!enGrupos) return [];
-    return agruparEntregas(filas, hoy).map((g) =>
-      g.id === "atrasados" ? { ...g, pedidos: [...g.pedidos].reverse() } : g,
-    );
-  }, [enGrupos, filas, hoy]);
-  const cambiar = useCallback((cambios: Partial<FiltrosEntregasBelen>) => setFiltros((f) => ({ ...f, ...cambios })), []);
-  const ordenar = useCallback(
-    (clave: Orden) => setFiltros((f) => ({ ...f, orden: clave, descendente: f.orden === clave ? !f.descendente : false })),
-    [],
+  const grupos = useMemo(
+    () => agruparEntregas(filas, hoy).map((g) => (g.id === "atrasados" ? { ...g, pedidos: [...g.pedidos].reverse() } : g)),
+    [filas, hoy],
   );
+  const cambiar = useCallback((cambios: Partial<FiltrosEntregasBelen>) => setFiltros((f) => ({ ...f, ...cambios })), []);
 
   return (
     <main hidden={!activa} role="tabpanel" id="panel-entregas" aria-labelledby="pestana-entregas" className="mx-auto w-full max-w-[1320px] px-4 pb-8 pt-3">
@@ -250,29 +256,13 @@ export function EntregasBelen({
       {error && <p role="alert" className="mb-3 text-sm text-error">{error} <button type="button" onClick={() => setIntento((n) => n + 1)} className="underline">Reintentar</button></p>}
       <p role="status" className="mb-2 px-1 text-[13px] text-text-muted">
         {pedidos === null ? (cargando ? "Cargando…" : "") : `${filas.length} de ${pedidos.length} OF · ${new Set(filas.map((f) => f.codigo)).size} pedidos`}
-        {!enGrupos && pedidos !== null && (
-          <>
-            {" · "}
-            <button type="button" onClick={() => cambiar({ orden: "fechaEntrega", descendente: false })} className="font-semibold underline-offset-2 hover:text-text hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-focus">
-              Volver a agrupar por día
-            </button>
-          </>
-        )}
       </p>
       {pedidos !== null && filas.length === 0 && <p className="px-1 text-sm text-text-muted">No hay ninguna OF que coincida con los filtros.</p>}
-      {filas.length > 0 && enGrupos && (
+      {filas.length > 0 && (
         <div className="flex flex-col gap-2.5" aria-busy={cargando}>
           {grupos.map((g) => (
-            <TarjetaGrupo key={g.id} grupo={g} hoy={hoy} filtros={filtros} onOrdenar={ordenar} onAbrir={onAbrir} />
+            <TarjetaGrupo key={g.id} grupo={g} hoy={hoy} onAbrir={onAbrir} />
           ))}
-        </div>
-      )}
-      {filas.length > 0 && !enGrupos && (
-        <div className="tarjeta-of rounded-3xl bg-surface py-2" aria-busy={cargando}>
-          <table className="w-full table-fixed border-collapse text-[13px]">
-            <Cabecera filtros={filtros} conFecha onOrdenar={ordenar} />
-            <tbody>{filas.map((p) => <Fila key={p.of} p={p} conFecha onAbrir={onAbrir} />)}</tbody>
-          </table>
         </div>
       )}
     </main>

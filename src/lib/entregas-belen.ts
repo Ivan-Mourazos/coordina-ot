@@ -50,16 +50,27 @@ export function filtrarEntregas(filas: readonly PedidoEntregaBelen[], f: Filtros
     if (f.hasta && (!p.fechaEntrega || p.fechaEntrega > f.hasta)) return false;
     const texto = normalizar([p.codigo, p.of, p.cliente, p.articulo, p.articuloDescripcion, p.formaEntrega, p.rotulacion].filter(Boolean).join(" "));
     return palabras.every((palabra) => texto.includes(palabra));
-  }).sort((a, b) => {
-    const x = a[f.orden];
-    const y = b[f.orden];
+  }).sort(comparador(f.orden, f.descendente));
+}
+
+/** Ordena por una columna, con los vacíos al final y el desempate de siempre.
+ *  Belén, 30/11/2026: dentro de Atrasados (o de cualquier grupo) se ordena
+ *  solo ese grupo, sin deshacer los demás. */
+export function ordenarEntregas(filas: readonly PedidoEntregaBelen[], orden: OrdenEntregas, descendente: boolean): PedidoEntregaBelen[] {
+  return [...filas].sort(comparador(orden, descendente));
+}
+
+function comparador(orden: OrdenEntregas, descendente: boolean) {
+  return (a: PedidoEntregaBelen, b: PedidoEntregaBelen): number => {
+    const x = a[orden];
+    const y = b[orden];
     if (x == null && y != null) return 1;
     if (y == null && x != null) return -1;
     const comparacion = typeof x === "number" && typeof y === "number"
       ? x - y
       : String(x ?? "").localeCompare(String(y ?? ""), "es", { numeric: true, sensitivity: "base" });
-    return (f.descendente ? -comparacion : comparacion) || desempate(a, b);
-  });
+    return (descendente ? -comparacion : comparacion) || desempate(a, b);
+  };
 }
 
 // ─── Grupos por día ──────────────────────────────────────────────────────────

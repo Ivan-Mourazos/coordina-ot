@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { agruparEntregas, filtrarEntregas, sumarDias, type FiltrosEntregasBelen, type PedidoEntregaBelen } from "../entregas-belen";
+import { agruparEntregas, filtrarEntregas, ordenarEntregas, sumarDias, type FiltrosEntregasBelen, type PedidoEntregaBelen } from "../entregas-belen";
 
 const filtros: FiltrosEntregasBelen = { texto: "", delegacion: "", desde: "", hasta: "", orden: "fechaEntrega", descendente: false };
 const of = (codigo: string, ofCod: string, extra: Partial<PedidoEntregaBelen> = {}): PedidoEntregaBelen => ({
@@ -64,4 +64,11 @@ describe("grupos por día de entrega", () => {
     expect(sumarDias("2026-12-31", 1)).toBe("2027-01-01");
     expect(sumarDias("2026-03-01", -1)).toBe("2026-02-28");
   });
+});
+
+test("ordenarEntregas ordena solo las filas que recibe, sin tocar el original", () => {
+  const grupo = [pedidos[1], pedidos[2]];
+  expect(ordenarEntregas(grupo, "codigo", false).map((p) => p.of)).toEqual(["0001", "0002"]);
+  expect(ordenarEntregas(grupo, "codigo", true).map((p) => p.of)).toEqual(["0002", "0001"]);
+  expect(grupo.map((p) => p.of)).toEqual(["0002", "0001"]);
 });
