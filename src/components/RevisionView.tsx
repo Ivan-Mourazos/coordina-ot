@@ -22,7 +22,7 @@ import { BloqueLista } from "./BloqueLista";
 import { FilaDesplegable } from "./FilaDesplegable";
 import { GrupoAcordeon, useElementoAcordeon } from "./Acordeon";
 import { PedidoCodigo } from "./PedidoCodigo";
-import { FilaOF } from "./FilaOF";
+import { TablaOFs } from "./FilaOF";
 import { tintaSobre } from "@/lib/tinta";
 import { LiveDot } from "./LiveBadge";
 import { useSoloLectura } from "./SoloLectura";
@@ -587,11 +587,7 @@ function FilaRevision({
           {/* Las OF del grupo, con la misma pinta que en Pendientes: mismo
               componente, mismo dato ("¿en qué anda esta OF?"), un solo sitio
               que mantener en vez de una `<ul>` propia con menos información. */}
-          <ul className="space-y-1.5">
-            {ofs.map((of) => (
-              <FilaOF key={of.id} of={of} operarios={operarios} hoy={hoy} />
-            ))}
-          </ul>
+          <TablaOFs ofs={ofs} operarios={operarios} hoy={hoy} />
 
           {/* La nota de CADA OF devuelta, con su código si hay varias: antes
               solo salía la de la primera y las demás no se veían (27/11/2026). */}

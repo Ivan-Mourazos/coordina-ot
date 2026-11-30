@@ -3,13 +3,12 @@
 import { PedidoCodigo } from "./PedidoCodigo";
 
 import { useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
-import type { Operario, Pedido, ResumenMaterial } from "@/lib/types";
+import type { Operario, Pedido } from "@/lib/types";
 import {
   estaFinalizado,
   familiasDe,
   hoyISO,
   piezasTotal,
-  resumenMaterial,
   tiempoTotalOF,
 } from "@/lib/types";
 import { MaterialCelda } from "./MaterialChip";
@@ -40,7 +39,7 @@ import { LiveDot } from "./LiveBadge";
 import { BloqueLista } from "./BloqueLista";
 import { FilaDesplegable } from "./FilaDesplegable";
 import { useAcordeon } from "./Acordeon";
-import { FilaOF } from "./FilaOF";
+import { TablaOFs } from "./FilaOF";
 import { negocioAparte } from "@/lib/negocio";
 import { ChipComprometida } from "./ChipComprometida";
 import { comprometidaVencida } from "@/lib/comprometida";
@@ -864,6 +863,7 @@ export function ListaView({
                   hoy={hoy}
                   operarios={operarios}
                   conNombres={conNombres}
+                  sinMaterial={sinMaterial}
                   // En compacto la fila no lleva el recorrido: va en el
                   // desplegable, a la derecha de piezas y tiempo (una línea
                   // menos, Iván 14/10/2026).
@@ -988,9 +988,11 @@ function Detalle({
   hoy,
   operarios,
   conNombres,
+  sinMaterial,
   recorrido,
   extra,
 }: {
+  sinMaterial: boolean;
   p: Pedido;
   hoy: string;
   operarios: Operario[];
@@ -1002,82 +1004,70 @@ function Detalle({
 }) {
   const llevado = p.ofs.reduce((n, of) => n + tiempoTotalOF(of), 0);
   const estimado = p.ofs.reduce((n, of) => n + of.tiempoEstimadoMin, 0);
-  const material = resumenMaterial(p.ofs, hoy);
-  const compras = material.compras;
   const avisos = [...new Set(p.ofs.flatMap((of) => of.avisos ?? []))];
+
+  // Piezas y tiempo, al pie y sin rótulos en mayúsculas (30/11/2026). El
+  // material y las compras que iban aquí en texto se quitaron: los dice la
+  // columna Material de la fila y el botón de cada OF, con sus fechas.
+  const pie = (
+    <span className="flex flex-wrap items-baseline gap-x-1.5">
+      <span>
+        {piezasTotal(p)} pieza{piezasTotal(p) === 1 ? "" : "s"}
+      </span>
+      {/* Lo llevado CONTRA lo estimado, no cada uno por su lado: el número
+          solo dice algo comparado con el otro. */}
+      {estimado > 0 && (
+        <span>
+          · Tiempo{" "}
+          <span className={llevado > estimado ? "font-semibold text-amber-700 dark:text-amber-300" : "text-text"}>
+            {fmtMinEnteros(llevado)}
+          </span>{" "}
+          / est. {fmtMin(estimado)}
+        </span>
+      )}
+    </span>
+  );
 
   return (
     <div className="space-y-2.5">
-      <div className="flex flex-wrap items-center gap-x-6 gap-y-1.5">
-        <dl className="flex flex-wrap items-baseline gap-x-6 gap-y-1.5 text-[11px]">
-          <Dato label="Piezas">{piezasTotal(p)}</Dato>
-          {/* Lo llevado CONTRA lo estimado, no cada uno por su lado: el número
-              solo dice algo comparado con el otro. */}
-          {estimado > 0 && (
-            <Dato label="Tiempo">
-              <span className={llevado > estimado ? "font-semibold text-text" : undefined}>
-                {fmtMinEnteros(llevado)}
-              </span>
-              <span className="text-text-muted"> / est. {fmtMin(estimado)}</span>
-            </Dato>
-          )}
-          {material.paso && (
-            <Dato label="Material">
-              <span className={MATERIAL[material.paso].clase}>
-                {material.paso === "parcial"
-                  ? `reservado ${material.cubiertas} de ${material.lineas}`
-                  : MATERIAL[material.paso].texto}
-              </span>
-            </Dato>
-          )}
-          {compras.porLlegar > 0 && (
-            <Dato label="Compras">
-              <span className={compras.tarde > 0 ? "font-semibold text-error" : undefined}>
-                {compras.porLlegar} por llegar
-                {compras.tarde > 0 && ` · ${compras.tarde} con la fecha pasada`}
-              </span>
-            </Dato>
-          )}
-        </dl>
-        {recorrido}
-      </div>
-      {/* Las "tareas-nota" que Producción deja en la ruta de la OF ("22/06
-          VISITA MEDIR"). Se enseñan sin repetir: en un pedido de seis OF suele
-          ser el mismo aviso seis veces. */}
+      {/* Lo que puede parar el trabajo, lo primero y solo si lo hay: los avisos
+          que Producción deja en la ruta ("22/06 VISITA MEDIR", sin repetir: en
+          un pedido de seis OF suele ser el mismo seis veces) y el comentario
+          del comercial. Con una raya a la izquierda y un ancho de lectura; en
+          un recuadro del color de la página parecían un agujero. */}
       {avisos.length > 0 && (
-        <ul className="space-y-0.5 recuadro rounded-lg px-2.5 py-1.5">
+        <ul className="max-w-[80ch] space-y-0.5 border-l-[3px] border-indigo-400/70 pl-2.5">
           {avisos.map((a) => (
             <li key={a} className="flex items-start gap-1.5 text-[11px] leading-5 text-indigo-800 dark:text-indigo-200">
               <IconoAviso className="mt-1 size-3.5" />
-              <span>{a}</span>
+              <span>
+                <span className="font-semibold">Producción: </span>
+                {a}
+              </span>
             </li>
           ))}
         </ul>
       )}
       {p.comentarioVenta && <ComentarioComercial texto={p.comentarioVenta} />}
-      <ul className="space-y-1.5">
-        {p.ofs.map((of) => (
-          <FilaOF key={of.id} of={of} operarios={operarios} hoy={hoy} conNombres={conNombres} />
-        ))}
-      </ul>
+      <TablaOFs
+        ofs={p.ofs}
+        operarios={operarios}
+        hoy={hoy}
+        sinMaterial={sinMaterial}
+        // Quien mira sin sesión no ve devoluciones (ver `faseEnUnaPalabra`).
+        conDevolucion={!conNombres}
+        pie={
+          recorrido ? (
+            <div className="flex flex-wrap items-center gap-x-6 gap-y-1.5">
+              {pie}
+              {recorrido}
+            </div>
+          ) : (
+            pie
+          )
+        }
+      />
       {extra}
-    </div>
-  );
-}
-
-/** Cómo se dice en el desplegable el paso al que ha llegado el material (ver
- *  `resumenMaterial`). La celda de la fila es `MaterialCelda`. */
-const MATERIAL: Record<NonNullable<ResumenMaterial["paso"]>, { texto: string; clase: string }> = {
-  asignado: { texto: "asignado, sin reservar", clase: "text-text" },
-  parcial: { texto: "reservado a medias", clase: "font-semibold text-amber-800 dark:text-amber-300" },
-  reservado: { texto: "reservado", clase: "text-teal-700 dark:text-teal-300" },
-};
-
-function Dato({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div className="flex items-baseline gap-1.5">
-      <dt className="font-semibold uppercase tracking-wide text-text-muted">{label}</dt>
-      <dd className="text-text">{children}</dd>
     </div>
   );
 }
@@ -1228,10 +1218,10 @@ function ComentarioComercial({ texto }: { texto: string }) {
   const [abierto, setAbierto] = useState(false);
   const largo = texto.length > 140 || texto.includes("\n");
   return (
-    // Hundido, como los avisos de Producción de encima: los dos son texto que
-    // se lee y no se pulsa. En blanco y con borde parecía una tarjeta más, al
-    // lado de las de las OF (Iván, 16/10/2026).
-    <div className="recuadro rounded-lg px-2.5 py-1.5 text-[11px] leading-5 text-text">
+    // Texto que se lee y no se pulsa: una raya a la izquierda y un ancho de
+    // lectura, como los avisos de Producción (30/11/2026). Antes iba hundido
+    // en el color de la página y parecía un agujero en la tarjeta.
+    <div className="max-w-[80ch] border-l-[3px] border-border-strong pl-2.5 text-[11px] leading-5 text-text">
       <p className={abierto || !largo ? "whitespace-pre-line" : "line-clamp-1"}>
         <span className="font-semibold text-text-muted">Comercial: </span>
         {texto}

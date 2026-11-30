@@ -143,6 +143,11 @@ html[data-estilo="hero"].dark:root .fila-realce.bloque-3d.fila-levantada {
 html[data-estilo="hero"].dark:root .fila-realce.fila-levantada > [data-fila-cabecera]:hover {
   background-color: var(--hero-relleno);
 }
+/* Abierta, conserva el contorno de la cerrada (30/11/2026: al abrirse se
+   perdía y la tarjeta se fundía con la página). */
+html[data-estilo="hero"]:root .fila-realce.bloque-3d-hundido {
+  box-shadow: 0 0 0 1px var(--border);
+}
 html[data-estilo="hero"]:root .fila-realce:not(:last-child) {
   margin-bottom: 0.5rem;
 }

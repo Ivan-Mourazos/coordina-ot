@@ -121,7 +121,15 @@ export function FilaDesplegable({
         <span
           aria-hidden="true"
           className={`absolute inset-y-0 left-0 z-10 w-1 ${
-            fichando === "plantear" ? "bg-emerald-500" : fichando === "revisar" ? "bg-violet-500" : "bg-brand-500"
+            fichando === "plantear"
+              ? "bg-emerald-500"
+              : fichando === "revisar"
+                ? "bg-violet-500"
+                : // Urgente y abierta: la raya sigue diciendo que es urgente
+                  // (30/11/2026); la dorada la tapaba.
+                  urgente
+                  ? "bg-red-600"
+                  : "bg-brand-500"
           }`}
         />
       )}
