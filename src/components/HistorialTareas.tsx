@@ -181,12 +181,17 @@ function CentroTareas({
                 {" · "}
                 {of.descripcion}
               </span>
-                <span
-                  className={`shrink-0 font-mono font-semibold tabular-nums ${acento}`}
-                  title="Tiempo imputado en RPS"
-                >
-                  {fmtMin(of.tiempoImputadoMin)}
-                </span>
+                {/* Con una sola OF en el centro, su total es el del centro, que
+                    ya va justo encima: salía el mismo número dos veces (Iván,
+                    30/11/2026). */}
+                {centro.ofs.length > 1 && (
+                  <span
+                    className={`shrink-0 font-mono font-semibold tabular-nums ${acento}`}
+                    title="Tiempo imputado en RPS"
+                  >
+                    {fmtMin(of.tiempoImputadoMin)}
+                  </span>
+                )}
             </p>
             <div className="px-2.5 pb-1 text-[11px]">
               <TareasDeOF
@@ -264,6 +269,11 @@ export function TareasDeOF({
   const vacias = conBarra ? of.tareas.filter(sinNadie) : [];
   const juntas = vacias.length >= 2;
   const visibles = juntas ? of.tareas.filter((t) => !vacias.includes(t)) : of.tareas;
+  // Si todo el tiempo de la OF es de UNA tarea, su cifra repite el total de
+  // la OF (o del centro) que va encima: se quita (Iván, 30/11/2026).
+  const conTiempo = of.tareas.filter((t) => t.tiempoImputadoMin > 0);
+  const repiteTotal = (t: (typeof of.tareas)[number]) =>
+    conBarra && conTiempo.length === 1 && conTiempo[0] === t && t.tiempoImputadoMin === of.tiempoImputadoMin;
   return (
     <div className={`@container ${claseBarra !== undefined ? "divide-y divide-border" : ""}`}>
       {visibles.map((tarea) => {
@@ -314,7 +324,7 @@ export function TareasDeOF({
               <span className="font-mono text-[10px] text-text-muted">{tarea.codigo}</span>{" "}
               {tarea.descripcion}
             </span>
-            {!sinTotal && <span
+            {!sinTotal && !repiteTotal(tarea) && <span
               className={`shrink-0 text-right font-mono tabular-nums ${rolDe ? "" : "@[22rem]:col-start-3 @[22rem]:row-start-1"} @[44rem]:col-start-3 @[44rem]:row-start-1 ${vacia ? "" : "font-semibold"} ${
                 vacia ? "" : (claseTiempo ?? (conColor ? "text-brand-800 dark:text-brand-300" : ""))
               }`}

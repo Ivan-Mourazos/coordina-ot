@@ -217,8 +217,11 @@ function Globo({
         x = ancla.left + ancla.width / 2 - width / 2;
         y = ancla.bottom + SEPARACION;
       }
-      x = Math.min(Math.max(x, BORDE), window.innerWidth - width - BORDE);
-      y = Math.min(Math.max(y, BORDE), window.innerHeight - height - BORDE);
+      // `clientWidth`/`clientHeight` y no `innerWidth`: este cuenta la barra
+      // de desplazamiento, y pegada al borde derecho la pista quedaba debajo.
+      const { clientWidth: anchoVentana, clientHeight: altoVentana } = document.documentElement;
+      x = Math.min(Math.max(x, BORDE), anchoVentana - width - BORDE);
+      y = Math.min(Math.max(y, BORDE), altoVentana - height - BORDE);
       el.style.left = `${x}px`;
       el.style.top = `${y}px`;
       el.style.visibility = "visible";
@@ -229,11 +232,15 @@ function Globo({
     // `inset-auto m-0`: el navegador centra los popovers en la pantalla; aquí
     // manda el `left`/`top` de arriba. Sin `role="tooltip"` y oculto al
     // lector: lo que dice ya lo lleva el botón (`aria-description`).
+    // `w-max`: un popover fijo mide `fit-content` contra el hueco que le
+    // queda a la derecha de su `left`; cerca del borde se encogía y la tabla
+    // del tiempo de la OF se salía por el lado (30/11/2026). El tope sigue
+    // siendo el `max-w-*`.
     <div
       ref={caja}
       popover="hint"
       aria-hidden="true"
-      className={`pista pista-${lado} pointer-events-none inset-auto m-0 ${contenido ? "max-w-96" : "max-w-72"} overflow-visible rounded-lg px-2.5 py-1.5`}
+      className={`pista pista-${lado} pointer-events-none inset-auto m-0 w-max ${contenido ? "max-w-96" : "max-w-72"} overflow-visible rounded-lg px-2.5 py-1.5`}
       style={{ left: 0, top: 0, visibility: "hidden" }}
     >
       {texto && <p className="text-xs font-semibold leading-tight">{texto}</p>}
