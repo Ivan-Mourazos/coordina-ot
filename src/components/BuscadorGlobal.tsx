@@ -257,6 +257,9 @@ export function BuscadorGlobal({
           className="glass-chip flex h-9 items-center gap-2 rounded-lg px-3"
         >
           <Lupa />
+          {/* Con la palabra (30/11/2026): la lupa sola con «Ctrl K» no se leía
+              como el buscador. */}
+          <span className="text-xs text-text-muted">Buscar…</span>
           <kbd className="whitespace-nowrap text-[10px] font-semibold text-text-muted">Ctrl K</kbd>
         </button>
       ) : campo}

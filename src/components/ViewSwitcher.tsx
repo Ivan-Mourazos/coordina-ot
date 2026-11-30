@@ -65,13 +65,37 @@ export function cuantasPestanasCaben(
 }
 
 // Se aprieta el padding en portátil: una pestaña sin nombre no se puede usar.
-const PESTANA = "flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 text-xs font-semibold transition-colors xl:px-3.5";
+// El relleno grande solo desde 1.440 px (30/11/2026): a 1.280 se lo llevaba y
+// el buscador y tu nombre se quedaban sin sitio.
+const PESTANA = "flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 text-xs font-semibold transition-colors min-[1440px]:px-3.5";
 const INACTIVA = "text-text-muted hover:bg-[var(--glass-highlight)] hover:text-text";
 
-function Contador({ n, activo }: { n?: number; activo: boolean }) {
+/** Los tres grupos de pestañas (30/11/2026, comité de la cabecera): el
+ *  trabajo de cada día, lo que entra, y lo que se consulta. Una raya fina
+ *  antes de la primera de cada grupo, si el anterior tiene alguna a la vista. */
+const GRUPO: Record<Vista, number> = {
+  asignar: 0, lista: 0, revision: 0,
+  visitas: 1, rectificados: 1, solicitudes: 1,
+  historial: 2, metricas: 2, calendario: 2, casa: 2,
+};
+
+/** El color de cada contador, por lo que cuenta: devueltas (rojo), por
+ *  revisar (violeta), lo que entra (ámbar). Antes todos iban en ámbar. */
+const TONO: Partial<Record<Vista, string>> = {
+  asignar: "bg-red-600",
+  revision: "bg-violet-600",
+  rectificados: "bg-amber-600",
+  solicitudes: "bg-amber-600",
+};
+
+/** Como el número de la campana (30/11/2026, Iván): círculo macizo con la
+ *  cifra en blanco, del color de lo que cuenta. Cifras de ancho fijo. */
+function Contador({ n, tono }: { n?: number; tono?: string }) {
   if (!n) return null;
   return (
-    <span className={`rounded-full px-1.5 text-[10px] font-bold ${activo ? "bg-brand-400/40" : "bg-amber-700 text-white"}`}>
+    <span
+      className={`grid h-4 min-w-4 place-items-center rounded-full px-1 text-[9px] font-bold leading-none tabular-nums text-white ${tono ?? "bg-text-muted"}`}
+    >
       {n}
     </span>
   );
@@ -125,7 +149,7 @@ export function ViewSwitcher({
     return (
       <>
         {elegida?.label ?? "Más"}
-        <Contador n={total} activo={!!elegida} />
+        <Contador n={total} />
         <svg viewBox="0 0 24 24" aria-hidden="true" className="size-3.5 shrink-0" fill="none" stroke="currentColor" strokeWidth="2.5">
           <path d="m6 9 6 6 6-6" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
@@ -145,7 +169,10 @@ export function ViewSwitcher({
       const marco = [paddingLeft, paddingRight, borderLeftWidth, borderRightWidth]
         .reduce((total, px) => total + parseFloat(px), 0);
       const hueco = parseFloat(columnGap) || 0;
-      const anchos = hijos.map((el) => el.getBoundingClientRect().width + hueco);
+      // Con el margen de la raya de grupo, que también ocupa sitio.
+      const anchos = hijos.map(
+        (el) => el.getBoundingClientRect().width + hueco + (parseFloat(getComputedStyle(el).marginLeft) || 0),
+      );
       const limite = cuantasPestanasCaben(
         caja.getBoundingClientRect().width - marco + hueco,
         anchos.slice(0, cantidad),
@@ -175,18 +202,19 @@ export function ViewSwitcher({
 
   return (
     <div ref={espacio} className={`relative max-w-full ${className}`} style={{ width: reparto?.anchoIdeal }}>
-      <div className="tira-3d glass-chip inline-flex rounded-lg p-[3px]">
-        {opciones.slice(0, visibles).map((o) => (
+      <div className="tira-3d tira-cabecera glass-chip inline-flex rounded-lg p-[3px]">
+        {opciones.slice(0, visibles).map((o, i, vistas) => (
           <button
             key={o.id}
             type="button"
             data-vista={o.id}
+            data-grupo-inicio={i > 0 && GRUPO[vistas[i - 1].id] !== GRUPO[o.id] ? "" : undefined}
             aria-current={o.id === vista ? "page" : undefined}
             onClick={() => onChange(o.id)}
             className={`${PESTANA} ${o.id === vista ? "pestana-activa" : INACTIVA}`}
           >
             {o.label}
-            <Contador n={badge?.[o.id]} activo={o.id === vista} />
+            <Contador n={badge?.[o.id]} tono={TONO[o.id]} />
           </button>
         ))}
         {ocultas.length > 0 && (
@@ -232,7 +260,7 @@ export function ViewSwitcher({
             className={`flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-xs font-semibold hover:bg-surface-2 ${o.id === vista ? "bg-surface-2" : ""}`}
           >
             {o.label}
-            <Contador n={badge?.[o.id]} activo={o.id === vista} />
+            <Contador n={badge?.[o.id]} tono={TONO[o.id]} />
           </button>
         ))}
       </div>
@@ -240,11 +268,15 @@ export function ViewSwitcher({
       {/* Fuera del reparto del flex y recortada para que la regla no ensanche
           la página ni duplique las pestañas para el teclado o el lector. */}
       <div inert aria-hidden="true" className="invisible absolute inset-0 overflow-hidden">
-        <div ref={medidas} className="tira-3d glass-chip inline-flex rounded-lg p-[3px]">
-          {opciones.map((o) => (
-            <span key={o.id} className={PESTANA}>
+        <div ref={medidas} className="tira-3d tira-cabecera glass-chip inline-flex rounded-lg p-[3px]">
+          {opciones.map((o, i) => (
+            <span
+              key={o.id}
+              className={PESTANA}
+              data-grupo-inicio={i > 0 && GRUPO[opciones[i - 1].id] !== GRUPO[o.id] ? "" : undefined}
+            >
               {o.label}
-              <Contador n={badge?.[o.id]} activo={false} />
+              <Contador n={badge?.[o.id]} tono={TONO[o.id]} />
             </span>
           ))}
           {opciones.slice(fijas).map((o, i) => (

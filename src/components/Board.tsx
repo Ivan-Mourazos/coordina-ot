@@ -2887,7 +2887,7 @@ export function Board({
             que ser: dónde estoy, qué busco y quién soy. */}
         {/* En pantallas estrechas: identidad, pestañas y búsqueda en filas
             separadas. En escritorio comparten una sola línea. */}
-        <header className="glass-header sticky top-0 z-30 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 px-5 py-2.5 lg:flex lg:gap-3">
+        <header className="glass-header cabecera-ot sticky top-0 z-30 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 px-5 py-2.5 lg:flex lg:gap-3">
           <div className="contents lg:flex lg:min-w-0 lg:items-center lg:gap-3">
             {/* el PNG del logo trae aire vertical: se deja desbordar sin engordar la cabecera */}
             {/* «OP» en la vista de Dirección (Carlos, Esteban, e Iván mirando como
@@ -2911,7 +2911,9 @@ export function Board({
           {/* En portátil se abre desde la lupa. El campo en línea conserva
               un ancho mínimo para que se lean la búsqueda y su atajo. */}
           <BuscadorGlobal
-            className="order-4 col-span-2 w-full lg:order-none lg:w-auto lg:shrink-0 min-[1440px]:min-w-64 min-[1440px]:max-w-lg min-[1440px]:flex-1"
+            // A la derecha, junto a la campana y tu nombre (30/11/2026): pegado
+            // a «Calendario» dejaba 300 px vacíos hasta la campana.
+            className="order-4 col-span-2 w-full lg:order-none lg:ml-auto lg:w-auto lg:shrink-0 min-[1440px]:w-[28rem]"
             pedidos={pedidos}
             nombre={nombreDeOperario}
             onAbrirPedido={abrirPedido}
@@ -2923,7 +2925,7 @@ export function Board({
               quedaba DETRÁS de estos botones y los dejaba flotando a media
               cabecera. Con el margen automático, lo que sobra se pone delante y
               la campana y el menú van siempre al borde. */}
-          <div className="order-2 ml-auto flex shrink-0 items-center justify-end gap-2 text-xs lg:order-none">
+          <div className="order-2 ml-auto flex shrink-0 items-center justify-end gap-2 text-xs lg:order-none lg:ml-0">
             {/* TODO lo que no es trabajo vive aquí dentro: quién eres, qué
                 lista miras, claro u oscuro y las otras páginas. Estaban los
                 cuatro sueltos y sumaban 331 px de cabecera, que es lo que la
@@ -2938,7 +2940,7 @@ export function Board({
             />
             {soloLectura && (
               <span
-                className="glass-chip rounded-full px-2.5 py-0.5 text-[11px] font-semibold text-text-muted"
+                className="rounded-full px-2.5 py-0.5 text-[11px] font-semibold text-text-muted ring-1 ring-border"
                 title="Esta cuenta ve toda la web, pero no puede cambiar nada."
               >
                 Solo lectura

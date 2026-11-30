@@ -146,7 +146,9 @@ export function FilaDesplegable({
         ref={cabecera}
         data-fila-cabecera=""
         className={`relative ${columnas} px-3 py-1.5 ${
-          abierta ? "cabecera-abierta" : "hover:bg-surface-2"
+          // Sin cambio de color al pasar el ratón (Iván, 30/11/2026): la fila
+          // parpadeaba de tono al recorrer la lista.
+          abierta ? "cabecera-abierta" : ""
         } ${fichando ? `fila-fichando-${fichando}` : ""}`}
       >
         <button

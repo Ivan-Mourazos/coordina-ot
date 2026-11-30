@@ -140,9 +140,6 @@ html[data-estilo="hero"].dark:root .fila-realce.bloque-3d.fila-levantada {
   background-color: var(--surface-2);
   box-shadow: 0 0 0 1px var(--border);
 }
-html[data-estilo="hero"].dark:root .fila-realce.fila-levantada > [data-fila-cabecera]:hover {
-  background-color: var(--hero-relleno);
-}
 /* Abierta, conserva el contorno de la cerrada (30/11/2026: al abrirse se
    perdía y la tarjeta se fundía con la página). */
 html[data-estilo="hero"]:root .fila-realce.bloque-3d-hundido {
@@ -454,6 +451,79 @@ html[data-estilo="hero"]:root .tira-3d[data-pildora] > :is(.pestana-activa, .gla
 html[data-estilo="hero"]:root .tira-3d[data-pildora] > :is(.pestana-activa, .glass-chip-activo):hover {
   background: transparent;
   box-shadow: none;
+}
+
+/* ─── La cabecera del tablero (30/11/2026, comité con Iván) ─────────────────
+   Sigue del color de la página y sin raya debajo (Iván, 26/10 y 30/11). Lo
+   que cambia son sus piezas:
+   · Buscador, campana y tu píldora se despegan del fondo como las filas de
+     Pendientes: un escalón más claros y con contorno fino. En gris sobre gris
+     se fundían con la página.
+   · Las pestañas pierden el carril que las envolvía a todas y la píldora con
+     sombra y aro de la activa, que destacaban demasiado. La activa lleva el
+     mismo relleno que la campana y tu píldora: la cabecera habla un idioma
+     (Iván eligió esto frente a una raya bajo el nombre, con las dos a la vista).
+   · Una raya fina separa los grupos de pestañas.
+   Solo aquí: las demás tiras (modales, filtros, Revisiones…) conservan su
+   carril, que sobre una tarjeta sí dice qué botones van juntos. */
+html[data-estilo="hero"]:root .cabecera-ot {
+  --cab-relleno: var(--surface);
+  --cab-relleno-encima: var(--hero-relleno);
+  --cab-borde: var(--border);
+}
+html[data-estilo="hero"].dark:root .cabecera-ot {
+  --cab-relleno: var(--surface-2);
+  --cab-relleno-encima: var(--hero-relleno);
+}
+html[data-estilo="hero"]:root .cabecera-ot :is(.glass-chip, .campo-hundido):not(.tira-3d) {
+  background-color: var(--cab-relleno);
+  box-shadow: 0 0 0 1px var(--cab-borde);
+  border-radius: 999px;
+  /* La onda del fichaje (::after) pinta este mismo tono debajo. */
+  --fila: var(--cab-relleno);
+}
+html[data-estilo="hero"]:root .cabecera-ot .glass-chip:not(.tira-3d):hover:not(:disabled) {
+  background-color: var(--cab-relleno-encima);
+  box-shadow: 0 0 0 1px var(--cab-borde);
+}
+/* La píldora de tu usuario fichando conserva su onda, con el mismo contorno. */
+html[data-estilo="hero"]:root .cabecera-ot :is(.fila-fichando-plantear, .fila-fichando-revisar) {
+  --fila: var(--cab-relleno);
+  border-radius: 999px;
+  box-shadow: 0 0 0 1px var(--cab-borde);
+}
+
+/* Las pestañas, sin carril. */
+/* Clases repetidas a propósito: la regla general del carril lleva
+   `.tira-3d.glass-chip:hover:not(:disabled)` dentro de un :is() y pesa más. */
+html[data-estilo="hero"]:root .cabecera-ot .tira-cabecera.tira-cabecera.tira-3d.glass-chip,
+html[data-estilo="hero"]:root .cabecera-ot .tira-cabecera.tira-cabecera.tira-3d.glass-chip:hover {
+  background: transparent;
+  padding: 0;
+}
+html[data-estilo="hero"]:root .cabecera-ot .tira-cabecera[data-pildora]::before {
+  background: var(--cab-relleno);
+  box-shadow: 0 0 0 1px var(--cab-borde);
+}
+html[data-estilo="hero"]:root .cabecera-ot .tira-cabecera:not([data-pildora]) > .pestana-activa {
+  background: var(--cab-relleno);
+  box-shadow: 0 0 0 1px var(--cab-borde);
+}
+/* La raya que separa los grupos de pestañas: en el hueco, no en el botón. */
+html[data-estilo="hero"]:root .cabecera-ot .tira-cabecera > [data-grupo-inicio] {
+  margin-left: 13px;
+  position: relative;
+  overflow: visible;
+}
+html[data-estilo="hero"]:root .cabecera-ot .tira-cabecera > [data-grupo-inicio]::after {
+  content: "";
+  position: absolute;
+  left: -8px;
+  top: 10px;
+  bottom: 10px;
+  width: 1px;
+  background: color-mix(in srgb, var(--border-strong) 45%, transparent);
+  pointer-events: none;
 }
 
 /* Los desplegables de la casa (components/Select.tsx) son <select> desde el

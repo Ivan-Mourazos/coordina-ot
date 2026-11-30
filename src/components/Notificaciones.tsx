@@ -34,6 +34,34 @@ const META: Record<NotifTipo, { label: string; vista: Vista; dot: string }> = {
   ofNueva: { label: "OF nueva en un pedido pasado", vista: "asignar", dot: "bg-amber-500" },
 };
 
+/** El color del número de la campana (30/11/2026, Iván): si todo lo que
+ *  cuenta es del mismo tipo, el de ese tipo —rojo si son devueltas, violeta
+ *  si son revisiones…—, como el de su pestaña; si mezcla tipos, ámbar. */
+export function colorCampana(items: readonly NotifItem[], novedades = 0): string {
+  const tipos = new Set<string>(items.map((i) => i.tipo));
+  if (novedades > 0) tipos.add("novedad");
+  if (tipos.size !== 1) return "bg-amber-600";
+  const [tipo] = tipos;
+  return tipo === "novedad" ? "bg-amber-600" : META[tipo as NotifTipo].dot;
+}
+
+/** De qué se compone el número de la campana: «1 devuelta · 2 por revisar ·
+ *  1 aviso más · 1 novedad». Vacío si no hay nada. */
+export function resumenAvisos(items: readonly NotifItem[], novedades = 0): string {
+  // Igual que los números de las pestañas Panel y Revisiones (Board.tsx):
+  // solo los tuyos, no los de la sección.
+  const devueltas = items.filter((i) => i.tipo === "devuelta" && !i.seccion).length;
+  const revisar = items.filter((i) => i.tipo === "revisar" && !i.seccion).length;
+  const otros = items.length - devueltas - revisar;
+  const partes = [
+    devueltas && `${devueltas} devuelta${devueltas === 1 ? "" : "s"}`,
+    revisar && `${revisar} por revisar`,
+    otros && `${otros} aviso${otros === 1 ? "" : "s"} más`,
+    novedades && `${novedades} novedad${novedades === 1 ? "" : "es"}`,
+  ].filter(Boolean);
+  return partes.join(" · ");
+}
+
 /** La segunda línea del aviso: de qué parte del pedido habla. */
 function detalleDe(item: NotifItem): string {
   // Los avisos del pedido entero no hablan de OF, y cada uno dice lo suyo: sin
@@ -88,6 +116,7 @@ export function Notificaciones({
   onVerNovedades?: () => void;
 }) {
   const { open, setOpen, ref, panelRef, idPanel } = usePopover<HTMLDivElement>();
+  const resumen = resumenAvisos(items, novedadesPendientes);
 
   return (
     <div ref={ref} className="relative">
@@ -95,8 +124,10 @@ export function Notificaciones({
         type="button"
         popoverTarget={idPanel}
         aria-expanded={open}
-        aria-label="Notificaciones"
-        title="Tus avisos"
+        aria-label={resumen ? `Notificaciones: ${resumen}` : "Notificaciones"}
+        // Qué suma el número (30/11/2026, Iván): es el total de avisos sin
+        // quitar y novedades sin leer; las pestañas llevan solo su parte.
+        title={resumen ? `Tus avisos: ${resumen}` : "Tus avisos"}
         className="glass-chip relative grid size-9 place-items-center rounded-lg text-text-muted hover:text-text"
       >
         {/* Decorativo: el nombre del botón ya lo da su `aria-label`. Sin esto
@@ -114,7 +145,9 @@ export function Notificaciones({
           <path d="M13.73 21a2 2 0 0 1-3.46 0" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
         {items.length + novedadesPendientes > 0 && (
-          <span className="absolute -right-1 -top-1 grid size-4 place-items-center rounded-full bg-red-600 text-[9px] font-bold text-white">
+          <span
+            className={`absolute -right-1 -top-1 grid h-4 min-w-4 place-items-center rounded-full px-1 text-[9px] font-bold tabular-nums text-white ${colorCampana(items, novedadesPendientes)}`}
+          >
             {items.length + novedadesPendientes}
           </span>
         )}

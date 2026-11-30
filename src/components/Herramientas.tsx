@@ -125,7 +125,7 @@ export function Herramientas({
         aria-label={`Menú de ${yo.nombre}, ${SECCIONES[seccion].nombreCorto}`}
         aria-expanded={open}
         title={`Menú de ${yo.nombre}, ${SECCIONES[seccion].nombreCorto}`}
-        className="flex h-full items-center gap-1.5 rounded-lg pl-1 pr-2 text-text-muted hover:text-text lg:max-[1440px]:w-9 lg:max-[1440px]:justify-center lg:max-[1440px]:p-0"
+        className="flex h-full items-center gap-1.5 rounded-lg pl-1 pr-2 text-text-muted hover:text-text lg:max-[1440px]:pr-1.5"
       >
         <span
           className="grid size-6 shrink-0 place-items-center rounded-full text-[10px] font-bold text-white"
@@ -147,7 +147,7 @@ export function Herramientas({
         <svg
           viewBox="0 0 24 24"
           aria-hidden
-          className={`size-3.5 transition-transform motion-reduce:transition-none lg:max-[1440px]:hidden ${open ? "rotate-180" : ""}`}
+          className={`size-3.5 transition-transform motion-reduce:transition-none ${open ? "rotate-180" : ""}`}
           fill="none"
           stroke="currentColor"
           strokeWidth="2.5"
