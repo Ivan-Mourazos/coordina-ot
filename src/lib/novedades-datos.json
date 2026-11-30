@@ -1,8 +1,15 @@
 [
   {
     "id": "2026-11-30",
-    "hasta": "f998c1f",
+    "hasta": "68257f9",
     "cambios": [
+      {
+        "tipo": "nuevo",
+        "titulo": "En el Historial ves lo que se reservó, lo que pidió Compras y lo que se gastó en cada OF",
+        "apartado": "ot",
+        "detalle": "Las reservas se guardan desde hoy; en pedidos anteriores sale «no consta».",
+        "tanda": 2
+      },
       {
         "tipo": "mejor",
         "titulo": "La columna Material dice si está asignado, reservado o pendiente de Compras, y cuándo llega",
