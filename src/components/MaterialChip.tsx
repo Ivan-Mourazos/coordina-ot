@@ -45,10 +45,23 @@ const dm = (iso?: string) => (iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}` : "
 const num = (n: number) =>
   Number.isInteger(n) ? String(n) : n.toFixed(2).replace(/\.?0+$/, "").replace(".", ",");
 
+/** Días naturales de una fecha ISO a otra (positivo si `b` es posterior). */
+const diasEntre = (a: string, b: string) =>
+  Math.round((Date.parse(b.slice(0, 10)) - Date.parse(a.slice(0, 10))) / 86_400_000);
+
 /** En qué punto está una compra, dicho como se pregunta: ¿ha llegado ya? */
 function estadoCompra(c: CompraOF, hoy: string): { texto: string; clase: string } {
   if (c.recibida >= c.pedida && c.pedida > 0) {
-    return { texto: "recibido", clase: "text-emerald-700 dark:text-emerald-300" };
+    // Con el albarán (Historial, Producción) se dice cuándo llegó y si llegó
+    // tarde; sin él (el tablero no lo lee), solo que está.
+    if (!c.llego) return { texto: "recibido", clase: "text-emerald-700 dark:text-emerald-300" };
+    const retraso = c.estimada ? diasEntre(c.estimada, c.llego) : 0;
+    return retraso > 0
+      ? {
+          texto: `llegó ${dm(c.llego)}, ${retraso} día${retraso === 1 ? "" : "s"} tarde`,
+          clase: "text-amber-700 dark:text-amber-300",
+        }
+      : { texto: `llegó ${dm(c.llego)}`, clase: "text-emerald-700 dark:text-emerald-300" };
   }
   const parcial = c.recibida > 0 ? ` (${c.recibida} de ${c.pedida})` : "";
   if (!c.estimada) return { texto: `pedido${parcial}`, clase: "text-amber-700 dark:text-amber-300" };
@@ -138,34 +151,42 @@ function DetalleMaterial({
             cuantos={compras.length}
             separada={materiales.length > 0}
           />
-          <ul className={LISTA}>
-            {compras.map((c, i) => {
-              const estado = estadoCompra(c, hoy);
-              return (
-                <li
-                  key={`${c.articulo}-${i}`}
-                  className={`${LINEA} flex items-start justify-between gap-2`}
-                >
-                  <span className="min-w-0 text-text">
-                    {c.articulo}
-                    <span className={`block text-[10px] ${estado.clase}`}>
-                      {estado.texto}
-                      {c.fechaPedido && (
-                        <span className="text-text-muted"> · se pidió {dm(c.fechaPedido)}</span>
-                      )}
-                      {c.proveedor && <span className="text-text-muted"> · {c.proveedor}</span>}
-                    </span>
-                  </span>
-                  <span className="shrink-0 rounded bg-surface-2 px-1.5 py-0.5 font-mono font-semibold text-text ring-1 ring-border">
-                    {c.pedida}
-                  </span>
-                </li>
-              );
-            })}
-          </ul>
+          <ListaCompras compras={compras} hoy={hoy} />
         </>
       )}
     </>
+  );
+}
+
+/** Las líneas de compra de una OF: qué, cuándo se pidió, a quién y si ha
+ *  llegado. La misma lista en Pendientes y en el Historial. */
+export function ListaCompras({ compras, hoy }: { compras: readonly CompraOF[]; hoy: string }) {
+  return (
+    <ul className={LISTA}>
+      {compras.map((c, i) => {
+        const estado = estadoCompra(c, hoy);
+        return (
+          <li
+            key={`${c.articulo}-${i}`}
+            className={`${LINEA} flex items-start justify-between gap-2`}
+          >
+            <span className="min-w-0 text-text">
+              {c.articulo}
+              <span className={`block text-[10px] ${estado.clase}`}>
+                {estado.texto}
+                {c.fechaPedido && (
+                  <span className="text-text-muted"> · se pidió {dm(c.fechaPedido)}</span>
+                )}
+                {c.proveedor && <span className="text-text-muted"> · {c.proveedor}</span>}
+              </span>
+            </span>
+            <span className="shrink-0 rounded bg-surface-2 px-1.5 py-0.5 font-mono font-semibold text-text ring-1 ring-border">
+              {c.pedida}
+            </span>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 

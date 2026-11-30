@@ -42,6 +42,12 @@ export async function register() {
   const { precalentarMetricas } = await import("./lib/server/metricas-precalentar");
   void precalentarMetricas();
 
+  // Registro de reservas de material (30/11/2026): RPS las borra al gastar el
+  // material, así que cada 10 minutos se guarda una foto en nuestra SQLite
+  // para que el Historial sepa qué se reservó (ver reservas-db.ts). Solo lee.
+  const { arrancarRegistroReservas } = await import("./lib/server/reservas-db");
+  arrancarRegistroReservas();
+
   // Sincronización con OLANET. Arranca siempre: en modo sombra las vueltas no
   // hacen nada, así que activar el fichaje es cambiar una variable de entorno
   // y reiniciar, sin tocar código. PM2 corre UNA instancia en modo fork (ver

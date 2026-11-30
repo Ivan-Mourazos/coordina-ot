@@ -986,3 +986,26 @@ export function cabeceraADetalle(
     documentos: extras.documentos ?? [],
   };
 }
+
+/** Una línea de material que se vio reservada en RPS (registro propio desde
+ *  el 30/11/2026, ver server/reservas-db.ts): RPS borra la reserva al gastar
+ *  el material, y esto es lo que queda de ella. */
+export interface ReservaVista {
+  of: string;
+  material: string;
+  /** Lo asignado en la línea (`CPRMOMaterial.Quantity`). */
+  cantidad: number;
+  /** Lo máximo que se llegó a ver reservado. */
+  reservada: number;
+  /** Primera vez que se vio reservada (ISO). */
+  desde: string;
+  /** Cuándo dejó de estar en RPS (ISO): gastada o liberada. null = sigue. */
+  hasta: string | null;
+}
+
+/** Lo registrado de un pedido, por OF, y desde cuándo se guarda el registro
+ *  (null = todavía no se ha guardado nada). */
+export interface ReservasPedido {
+  porOF: Record<string, ReservaVista[]>;
+  registroDesde: string | null;
+}

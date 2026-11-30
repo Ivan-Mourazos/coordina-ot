@@ -84,6 +84,18 @@ export function IconoCaja({ className = "size-3.5" }: Props) {
   );
 }
 
+/** Salida del almacén: el material gastado en la OF (Historial). Antes era
+ *  la misma caja que las compras, y desde que el Historial enseña también lo
+ *  pedido a Compras (30/11/2026) los dos botones se confundían. */
+export function IconoSalida({ className = "size-3.5" }: Props) {
+  return (
+    <svg {...base} className={`shrink-0 ${className}`}>
+      <path d="M4 11v9h16v-9" />
+      <path d="M12 15V3M7.5 7.5 12 3l4.5 4.5" />
+    </svg>
+  );
+}
+
 /** Chincheta: un aviso que Producción dejó en la OF. */
 export function IconoAviso({ className = "size-3.5" }: Props) {
   return (

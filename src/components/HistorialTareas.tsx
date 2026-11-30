@@ -73,6 +73,7 @@ export function TareasPorCentro({
   conColor = false,
   extraCentro,
   extraOF,
+  cabeceraOF,
 }: {
   ofs: HistorialOF[];
   seccion: SeccionId;
@@ -84,6 +85,10 @@ export function TareasPorCentro({
    *  varias) y el material asignado. Van por aquí y no dentro de esta pieza
    *  porque la consulta sin login NO puede enseñar el material. */
   extraOF?: (of: HistorialOF, centro: HistorialCentro) => React.ReactNode;
+  /** Lo que va en la línea de la propia OF, a la derecha del nombre: la
+   *  descripción de venta (Iván, 30/11/2026: es de la OF, no del material, y
+   *  se abre justo debajo del nombre). */
+  cabeceraOF?: (of: HistorialOF, centro: HistorialCentro) => React.ReactNode;
 }) {
   const centros = agruparCentros(ofs)
     .filter((centro) => centro.ofs.length)
@@ -98,6 +103,7 @@ export function TareasPorCentro({
       conColor={conColor}
       extraCentro={extraCentro}
       extraOF={extraOF}
+      cabeceraOF={cabeceraOF}
     />
   );
   return (
@@ -132,11 +138,13 @@ function CentroTareas({
   conColor = false,
   extraCentro,
   extraOF,
+  cabeceraOF,
 }: {
   centro: HistorialCentro;
   conColor?: boolean;
   extraCentro?: (centro: HistorialCentro) => React.ReactNode;
   extraOF?: (of: HistorialOF, centro: HistorialCentro) => React.ReactNode;
+  cabeceraOF?: (of: HistorialOF, centro: HistorialCentro) => React.ReactNode;
 }) {
   // El color del centro, el mismo que en la ficha del Historial (CENTRO_TONO).
   // Sin color (la consulta lo pide sin él), todo en el tono del texto.
@@ -162,6 +170,7 @@ function CentroTareas({
       <div className="space-y-1.5">
         {centro.ofs.map((of) => {
           const extra = extraOF?.(of, centro);
+          const cabecera = cabeceraOF?.(of, centro);
           return (
           <div
             key={of.codigo}
@@ -175,24 +184,37 @@ function CentroTareas({
                 es una matrícula que se compara con la vista, y la descripción
                 se lee. Mezclarlos en mono hacía la descripción más lenta de
                 leer. */}
-            <p className="flex items-baseline justify-between gap-3 px-2.5 pt-1.5 pb-0.5">
-              <span className="min-w-0 truncate font-semibold leading-snug" title={`${of.codigo} · ${of.descripcion}`}>
+            {/* `flex-wrap` y un `div`: lo de `cabecera` (la descripción de
+                venta) pone su botón PEGADO AL NOMBRE —a la derecha del todo
+                no se veía (Iván, 30/11/2026)— y, al abrirse, su texto baja a
+                una línea entera justo debajo. El tiempo, con `ml-auto`. */}
+            <div className="flex flex-wrap items-baseline gap-x-3 px-2.5 pt-1.5 pb-0.5">
+              {/* Con tope de ancho: en una fila que se parte, un nombre largo
+                  echaba el botón y el tiempo a la línea de abajo. Así se corta
+                  con «…» y los deja en su sitio. */}
+              <span
+                className={`min-w-0 truncate font-semibold leading-snug ${
+                  cabecera ? "max-w-[calc(100%-11rem)]" : "max-w-[calc(100%-4rem)]"
+                }`}
+                title={`${of.codigo} · ${of.descripcion}`}
+              >
                 <span className={`font-mono ${acento}`}>{of.codigo}</span>
                 {" · "}
                 {of.descripcion}
               </span>
+              {cabecera}
                 {/* Con una sola OF en el centro, su total es el del centro, que
                     ya va justo encima: salía el mismo número dos veces (Iván,
                     30/11/2026). */}
                 {centro.ofs.length > 1 && (
                   <span
-                    className={`shrink-0 font-mono font-semibold tabular-nums ${acento}`}
+                    className={`ml-auto shrink-0 font-mono font-semibold tabular-nums ${acento}`}
                     title="Tiempo imputado en RPS"
                   >
                     {fmtMin(of.tiempoImputadoMin)}
                   </span>
                 )}
-            </p>
+            </div>
             <div className="px-2.5 pb-1 text-[11px]">
               <TareasDeOF
                 of={of}

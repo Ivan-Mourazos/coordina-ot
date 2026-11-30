@@ -1,8 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { HistorialPedidoDetalle, MaterialGastadoOF } from "@/lib/historial";
-import type { Operario } from "@/lib/types";
+import type { HistorialPedidoDetalle, MaterialGastadoOF, ReservasPedido } from "@/lib/historial";
+import type { CompraOF, Operario } from "@/lib/types";
 import { esCodigoPedido } from "@/lib/types";
 import {
   CabeceraFicha,
@@ -61,6 +61,11 @@ export function HistorialDrawer({
   // undefined = todavía cargando; null = RPS no contestó; objeto = cargado
   // (puede llevar OF sin ninguna línea: eso no es lo mismo que "error").
   const [gastado, setGastado] = useState<Record<string, MaterialGastadoOF[]> | null | undefined>(undefined);
+  // Lo que Compras pidió, por OF. Llega con el gastado; null = no se pudo leer
+  // (la ficha sigue sin el botón de Compras).
+  const [compras, setCompras] = useState<Record<string, CompraOF[]> | null>(null);
+  // Lo que se vio reservado (registro propio, desde el 30/11/2026).
+  const [reservas, setReservas] = useState<ReservasPedido | null>(null);
   const reqSeq = useRef(0);
 
   const [prevPedido, setPrevPedido] = useState<string | null>(null);
@@ -71,6 +76,8 @@ export function HistorialDrawer({
     setDetalle(null);
     setError(false);
     setGastado(undefined);
+    setCompras(null);
+    setReservas(null);
   }
 
   // Dos peticiones INDEPENDIENTES bajo la misma marca de secuencia: si RPS no
@@ -98,8 +105,16 @@ export function HistorialDrawer({
     try {
       const r = await fetch(`/api/historial/${cod}/gastado`, { cache: "no-store" });
       if (!r.ok) throw new Error(String(r.status));
-      const d = (await r.json()) as { gastado: Record<string, MaterialGastadoOF[]> };
-      if (seq === reqSeq.current) setGastado(d.gastado);
+      const d = (await r.json()) as {
+        gastado: Record<string, MaterialGastadoOF[]>;
+        compras?: Record<string, CompraOF[]> | null;
+        reservas?: ReservasPedido | null;
+      };
+      if (seq === reqSeq.current) {
+        setGastado(d.gastado);
+        setCompras(d.compras ?? null);
+        setReservas(d.reservas ?? null);
+      }
     } catch {
       if (seq === reqSeq.current) setGastado(null);
     }
@@ -323,6 +338,8 @@ export function HistorialDrawer({
                   ofs={detalle.ofs}
                   seccion={seccion}
                   gastado={gastado}
+                  compras={compras}
+                  reservas={reservas}
                   // Reintentar pide SOLO el material gastado. Con `cargar` se
                   // pedía otra vez el detalle, que ya había llegado bien, y la
                   // ficha entera se sustituía por «Cargando…».

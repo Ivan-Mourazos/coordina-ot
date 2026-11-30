@@ -18,7 +18,7 @@ import { piezasOfSql } from "./piezas-sql";
 import { partirOfId } from "../bonos";
 import { agregarPorRol } from "../fichaje";
 import { OPERARIOS, PEDIDOS } from "../mock";
-import { esCodigoPedido, estaFinalizado, type Pedido } from "../types";
+import { esCodigoPedido, estaFinalizado, type CompraOF, type Pedido } from "../types";
 import {
   PAGE_SIZE,
   aMaterialOF,
@@ -771,6 +771,76 @@ export async function leerMaterialGastadoPedido(
       codigo: (fila.codigo ?? "").trim(),
       gastado: fila.gastado ?? 0,
       ultimaSalida: fila.ultima_salida ? fila.ultima_salida.toISOString().slice(0, 10) : null,
+    });
+  }
+  return salida;
+}
+
+/** Lo que Compras pidió para cada OF del pedido, con cuándo se esperaba y
+ *  cuándo llegó de verdad (el último albarán del proveedor). La misma lectura
+ *  que la vista de Producción (`vista-belen-db.ts`), por pedido. Va con el
+ *  gastado, en la ruta con sesión: la consulta pública no la ve. */
+export async function leerComprasPedido(pedido: string): Promise<Record<string, CompraOF[]>> {
+  const salida: Record<string, CompraOF[]> = {};
+  if (ES_MOCK) return salida;
+
+  const pool = await getPool();
+  const r = await pool
+    .request()
+    .input("pedido", sql.VarChar(25), pedido)
+    .query<{
+      orden: string | null;
+      articulo: string | null;
+      pedida: number | null;
+      recibida: number | null;
+      fechaPedido: Date | null;
+      estimada: Date | null;
+      llego: Date | null;
+      proveedor: string | null;
+    }>(`
+      WITH ofs AS (
+        SELECT DISTINCT mo.IDManufacturingOrder AS id, mo.CodManufacturingOrder AS cod
+        FROM dbo.FACOrderSL o
+        JOIN dbo.FACOrderLineSL fl ON fl.IDOrder = o.IDOrder
+        JOIN dbo.CPRManufacturingOrder mo
+          ON mo.IDManufacturingOrder = fl.IDManufacturingOrder AND mo.CodCompany = '001'
+        WHERE o.CodCompany = '001' AND o.CodOrder = @pedido
+      )
+      SELECT ofs.cod AS orden,
+             CAST(l.Description AS varchar(300)) AS articulo,
+             l.Quantity AS pedida, l.ReceivedQuantity AS recibida,
+             po.OrderDate AS fechaPedido, l.ReceptionDate AS estimada,
+             alb.llego, prov.Description AS proveedor
+      FROM ofs
+      JOIN dbo.PUROrderLine l ON l.IDManufacturingOrder = ofs.id AND l.CodCompany = '001'
+      JOIN dbo.PUROrder po ON po.IDOrder = l.IDOrder
+      LEFT JOIN dbo.PURSupplier prov ON prov.IDSupplier = po.IDSupplier
+      OUTER APPLY (
+        SELECT MAX(dn.DeliveryNoteDate) AS llego
+        FROM dbo.PURDeliveryNoteLine dl
+        JOIN dbo.PURDeliveryNote dn ON dn.IDDeliveryNote = dl.IDDeliveryNote
+        -- PURDeliveryNoteLine no tiene índice por IDOrderLine (351 114
+        -- filas): buscando solo por ella, 2,5-5 s por pedido. Por
+        -- (CodCompany, IDArticle) sí lo tiene. Las compras sin artículo
+        -- (lacado, portes) se quedan sin fecha de llegada: «recibido».
+        WHERE dl.CodCompany = '001' AND dl.IDArticle = l.IDArticle
+          AND dl.IDOrderLine = l.IDOrderLine
+      ) alb
+      ORDER BY orden, po.OrderDate
+    `);
+
+  const dia = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : undefined);
+  for (const f of r.recordset) {
+    const orden = (f.orden ?? "").trim();
+    if (!orden) continue;
+    (salida[orden] ??= []).push({
+      articulo: (f.articulo ?? "").trim() || "(artículo sin nombre)",
+      pedida: Number(f.pedida) || 0,
+      recibida: Number(f.recibida) || 0,
+      fechaPedido: dia(f.fechaPedido),
+      estimada: dia(f.estimada),
+      llego: dia(f.llego),
+      proveedor: (f.proveedor ?? "").trim() || undefined,
     });
   }
   return salida;

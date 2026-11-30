@@ -1,8 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { HistorialItem, HistorialOF } from "@/lib/historial";
-import type { Familia, Operario } from "@/lib/types";
+import type { HistorialItem, HistorialOF, MaterialGastadoOF, ReservasPedido } from "@/lib/historial";
+import type { CompraOF, Familia, Operario } from "@/lib/types";
 import { FAMILIAS_FILTRABLES } from "@/lib/historial";
 import { agruparPorDia } from "@/lib/historial-dias";
 import { CENTRO_CORTO } from "@/lib/historial-centros";
@@ -465,6 +465,31 @@ function FilaHistorial({
   const [ofs, setOfs] = useState<HistorialOF[] | null>(null);
   const [cargando, setCargando] = useState(false);
   const [error, setError] = useState(false);
+  // Gastado y compras, como en la ficha (Iván, 30/11/2026: el desplegable
+  // enseñaba «Asignado» y no lo demás). undefined = cargando; null = RPS no
+  // contestó.
+  const [gastado, setGastado] = useState<Record<string, MaterialGastadoOF[]> | null | undefined>(undefined);
+  const [compras, setCompras] = useState<Record<string, CompraOF[]> | null>(null);
+  // Lo que se vio reservado (registro propio, desde el 30/11/2026).
+  const [reservas, setReservas] = useState<ReservasPedido | null>(null);
+
+  const cargarGastado = useCallback(async () => {
+    setGastado(undefined);
+    try {
+      const r = await fetch(`/api/historial/${item.pedido}/gastado`, { cache: "no-store" });
+      if (!r.ok) throw new Error(String(r.status));
+      const d = (await r.json()) as {
+        gastado: Record<string, MaterialGastadoOF[]>;
+        compras?: Record<string, CompraOF[]> | null;
+        reservas?: ReservasPedido | null;
+      };
+      setGastado(d.gastado);
+      setCompras(d.compras ?? null);
+      setReservas(d.reservas ?? null);
+    } catch {
+      setGastado(null);
+    }
+  }, [item.pedido]);
 
   // Las OFs se piden al desplegar por primera vez y se quedan cacheadas: abrir
   // y cerrar no repite la consulta. Va en el handler y no en un efecto porque
@@ -475,6 +500,8 @@ function FilaHistorial({
     if (!abre || ofs || cargando) return;
     setCargando(true);
     setError(false);
+    // Aparte y sin esperarla: si RPS no contesta a esta, las OF salen igual.
+    void cargarGastado();
     try {
       const r = await fetch(`/api/historial/${item.pedido}?seccion=${seccion}`, { cache: "no-store" });
       if (!r.ok) throw new Error(String(r.status));
@@ -485,7 +512,7 @@ function FilaHistorial({
     } finally {
       setCargando(false);
     }
-  }, [desplegado, onAlternar, ofs, cargando, item.pedido, seccion]);
+  }, [desplegado, onAlternar, ofs, cargando, item.pedido, seccion, cargarGastado]);
 
   // El momento real en que se pasó a Producción es el de CoordinaOT; el de RPS
   // es cuando OLANET registró el cambio y puede ir por detrás.
@@ -571,11 +598,18 @@ function FilaHistorial({
         <>
           {cargando && <p className="py-1 text-xs text-text-muted">Cargando OF…</p>}
           {error && <p className="py-1 text-xs text-error">No se pudieron cargar las OF.</p>}
-          {/* El mismo desglose por centro de la ficha y de Pendientes.
-              Sin Gastado, que necesita otra consulta por pedido. */}
+          {/* El mismo desglose por centro de la ficha y de Pendientes, con
+              los mismos botones de material: asignado, compras y gastado. */}
           {ofs && (
             <div className="py-1">
-              <OFsDeLaFicha ofs={ofs} seccion={seccion} conGastado={false} />
+              <OFsDeLaFicha
+                ofs={ofs}
+                seccion={seccion}
+                gastado={gastado}
+                compras={compras}
+                reservas={reservas}
+                onReintentarGastado={() => void cargarGastado()}
+              />
             </div>
           )}
         </>

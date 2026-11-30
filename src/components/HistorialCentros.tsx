@@ -1,6 +1,6 @@
 "use client";
 
-import type { HistorialOF, MaterialOF, PersonaConRol } from "@/lib/historial";
+import type { HistorialOF, MaterialOF, PersonaConRol, ReservaVista, ReservasPedido } from "@/lib/historial";
 import { fmtCantidad, personasConRol, personasDeOF, repartirMateriales, repartoDe, tiempoDePersona, type MaterialGastadoOF } from "@/lib/historial";
 import { ROL } from "@/lib/estado";
 import { fmtDiaMesAno } from "@/lib/fechas";
@@ -16,7 +16,9 @@ import {
   VentanaAnclada,
   useVentanaAnclada,
 } from "./VentanaAnclada";
-import { IconoAviso, IconoCaja, IconoMaterial } from "./Iconos";
+import { IconoAviso, IconoCaja, IconoCandado, IconoMaterial, IconoSalida } from "./Iconos";
+import { ListaCompras } from "./MaterialChip";
+import { hoyISO, type CompraOF } from "@/lib/types";
 
 /** La misma pieza de Pendientes, también en la lista y la consulta pública.
  *  Los datos ya vienen del detalle: este adaptador solo añade lo que necesita
@@ -25,6 +27,8 @@ export function OFsDeLaFicha({
   ofs,
   seccion,
   gastado,
+  compras,
+  reservas,
   onReintentarGastado,
   conGastado = true,
   sinMaterial = false,
@@ -34,6 +38,11 @@ export function OFsDeLaFicha({
   conGastado?: boolean;
   sinMaterial?: boolean;
   gastado?: Record<string, MaterialGastadoOF[]> | null;
+  /** Lo que Compras pidió, por OF. Sin dato (lista, consulta pública, o RPS
+   *  no contestó) no sale el botón. */
+  compras?: Record<string, CompraOF[]> | null;
+  /** Lo que se vio reservado, del registro propio. Sin dato no sale el botón. */
+  reservas?: ReservasPedido | null;
   onReintentarGastado?: () => void;
 }) {
   // El material y el texto de venta pertenecen a la OF, no al centro: van en
@@ -55,6 +64,14 @@ export function OFsDeLaFicha({
       ofs={ofs}
       seccion={seccion}
       conColor
+      // La descripción de venta en la línea de la OF, y solo en su primera
+      // entrada (la OF puede salir en varios centros).
+      cabeceraOF={(of) => {
+        const delCodigo = porCodigo.get(of.codigo)!;
+        if (delCodigo[0] !== of) return null;
+        const venta = delCodigo.find((entrada) => entrada.detalleVenta)?.detalleVenta;
+        return venta ? <DetalleVenta texto={venta} enFila /> : null;
+      }}
       extraOF={(of) => {
         const reparto = repartoDe([of]);
         const enTareas = new Set((of.tareas ?? []).flatMap((t) => t.personas.map((p) => p.nombre)));
@@ -70,8 +87,7 @@ export function OFsDeLaFicha({
         const primera = delCodigo[0] === of;
         const entradas = primera ? delCodigo : [];
         const conMaterial = entradas.find((entrada) => entrada.materiales?.length || entrada.notasProduccion) ?? of;
-        const venta = entradas.find((entrada) => entrada.detalleVenta)?.detalleVenta;
-        if (!personas.length && !venta && (!primera || sinMaterial)) return null;
+        if (!personas.length && (!primera || sinMaterial)) return null;
         return (
           <>
             {personas.length > 0 && (
@@ -91,21 +107,20 @@ export function OFsDeLaFicha({
                 })}
               </p>
             )}
-            {/* El material y la descripción de venta en UNA fila: iban cada
-                uno en su renglón y, con varias OF, era la mitad del alto. La
-                descripción, al abrirse, ocupa la fila entera (ver DetalleVenta). */}
-            {((primera && !sinMaterial) || venta) && (
+            {/* Los botones del material: asignado, reservado, compras, gastado. La
+                descripción de venta va arriba, en la línea de la OF
+                (`cabeceraOF`). */}
+            {primera && !sinMaterial && (
               <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
-                {primera && !sinMaterial && (
-                  <Materiales
-                    of={conMaterial}
-                    gastadoOF={gastado === null ? null : gastado?.[of.codigo]}
-                    onReintentarGastado={onReintentarGastado}
-                    conGastado={conGastado}
-                    className=""
-                  />
-                )}
-                {venta && <DetalleVenta texto={venta} enFila />}
+                <Materiales
+                  of={conMaterial}
+                  gastadoOF={gastado === null ? null : gastado?.[of.codigo]}
+                  comprasOF={compras?.[of.codigo]}
+                  reservas={reservas}
+                  onReintentarGastado={onReintentarGastado}
+                  conGastado={conGastado}
+                  className=""
+                />
               </div>
             )}
           </>
@@ -134,27 +149,39 @@ export function OFsDeLaFicha({
 function Materiales({
   of,
   gastadoOF,
+  comprasOF,
+  reservas,
   onReintentarGastado,
   conGastado = true,
   className = "mt-1",
 }: {
   of: HistorialOF;
+  comprasOF?: CompraOF[];
+  reservas?: ReservasPedido | null;
   className?: string;
-  /** El botón de Gastado. La lista del Historial no lo lleva: el gastado es
-   *  otra consulta a RPS por pedido, y se mira en la ficha. */
+  /** El botón de Gastado. Desde el 30/11/2026 lo llevan la ficha y el
+   *  desplegable de la lista del Historial; no la casa de Dirección. */
   conGastado?: boolean;
   /** undefined = todavía cargando; null = RPS no contestó; [] = cargado y sin líneas. */
   gastadoOF: MaterialGastadoOF[] | null | undefined;
   onReintentarGastado?: () => void;
 }) {
   const { apartados, apuntados } = repartirMateriales(of.materiales);
+  const asignados = apartados.length + apuntados.length;
+  const reservadas = reservas?.porOF[of.codigo] ?? [];
   // El botón de Gastado sale SIEMPRE (ver MaterialGastado); el resto,
-  // solo si dice algo.
+  // solo si dice algo. Reservado sale si hay registro de la OF, o si lleva
+  // material asignado: ahí decir «no consta» (y desde cuándo se guarda)
+  // también es un dato.
   return (
     <div className={`${className} flex flex-wrap gap-1.5`}>
-      {apartados.length + apuntados.length > 0 && (
+      {asignados > 0 && (
         <MaterialHistorico of={of.codigo} reservados={apartados} resto={apuntados} />
       )}
+      {reservas && (reservadas.length > 0 || asignados > 0) && (
+        <ReservadoHistorico of={of.codigo} lineas={reservadas} registroDesde={reservas.registroDesde} />
+      )}
+      {comprasOF && comprasOF.length > 0 && <ComprasHistorico of={of.codigo} compras={comprasOF} />}
       {conGastado && <MaterialGastado of={of.codigo} lineas={gastadoOF} onReintentar={onReintentarGastado} />}
       {of.notasProduccion && <NotasProduccion of={of.codigo} texto={of.notasProduccion} />}
     </div>
@@ -235,6 +262,155 @@ function MaterialHistorico({
   );
 }
 
+/** Día de un instante ISO, en hora de Madrid («30/11/26»). */
+function diaMadrid(iso: string): string {
+  return fmtDiaMesAno(new Date(iso).toLocaleDateString("sv-SE", { timeZone: "Europe/Madrid" }));
+}
+
+/** Lo que se vio reservado en RPS para la OF (30/11/2026). RPS borra la
+ *  reserva al gastar el material o al liberarla Almacén, así que esto sale del
+ *  registro propio (server/reservas-db.ts): cuándo se vio reservada cada línea
+ *  y cuándo dejó de estar. Lo de antes de que existiera el registro no se
+ *  puede recuperar, y la ventana lo dice. */
+function ReservadoHistorico({
+  of,
+  lineas,
+  registroDesde,
+}: {
+  of: string;
+  lineas: ReservaVista[];
+  registroDesde: string | null;
+}) {
+  const { anclaje, alternar, cerrar } = useVentanaAnclada();
+  const vivas = lineas.filter((l) => l.hasta === null).length;
+  const desde = lineas.reduce<string | null>((min, l) => (!min || l.desde < min ? l.desde : min), null);
+  const nota =
+    lineas.length === 0
+      ? "No consta"
+      : vivas > 0
+        ? `${vivas} sigue${vivas === 1 ? "" : "n"} reservado${vivas === 1 ? "" : "s"}`
+        : "Ya no queda reserva";
+  return (
+    <>
+      <button
+        type="button"
+        onClick={(e) => alternar(e.currentTarget)}
+        aria-expanded={anclaje !== null}
+        aria-haspopup="dialog"
+        title={`Material que se vio reservado en RPS para esta OF${desde ? `, desde el ${diaMadrid(desde)}` : ""}. ${nota}.`}
+        className={`${BOTON_DETALLE} ${vivas > 0 ? "text-teal-700 dark:text-teal-300" : "text-text-muted"}`}
+      >
+        <IconoCandado className="size-3.5" />
+        Reservado
+        <span className="rounded-full bg-text-muted/15 px-1.5 text-[10px] font-bold text-text ring-1 ring-border-strong">
+          {lineas.length}
+        </span>
+      </button>
+      {anclaje && (
+        <VentanaAnclada anclaje={anclaje} onCerrar={cerrar} etiqueta={`Material reservado de la OF ${of}`}>
+          <CabeceraVentana
+            titulo="Reservado en el almacén"
+            cuantos={lineas.length}
+            nota={nota}
+            claseNota={vivas > 0 ? "text-teal-700 dark:text-teal-300" : "text-text-muted"}
+            tituloNota="Que una reserva ya no esté suele querer decir que el material se gastó; también puede que Almacén la liberara."
+          />
+          {lineas.length === 0 ? (
+            <p className="text-[11px] text-text-muted">
+              {registroDesde
+                ? `No se vio ninguna reserva. Se guardan desde el ${diaMadrid(registroDesde)}; las de antes ya las borró RPS.`
+                : "Todavía no hay registro de reservas. Se empieza a guardar al actualizar la web; las de antes ya las borró RPS."}
+            </p>
+          ) : (
+            <ul className={LISTA}>
+              {lineas.map((m, i) => (
+                <li key={`${i}-${m.material}`} className={`${LINEA} flex items-start justify-between gap-2`}>
+                  <span className="min-w-0 text-text">
+                    {m.material}
+                    <span
+                      className={`block text-[10px] ${m.hasta ? "text-text-muted" : "text-teal-700 dark:text-teal-300"}`}
+                    >
+                      reservado el {diaMadrid(m.desde)}
+                      {m.hasta ? ` · ya no está desde el ${diaMadrid(m.hasta)}` : " · sigue reservado"}
+                    </span>
+                  </span>
+                  <span
+                    title={`Reservado ${fmtCantidad(m.reservada)} de ${fmtCantidad(m.cantidad)} asignado`}
+                    className={`shrink-0 rounded px-1.5 py-0.5 font-mono font-semibold tabular-nums ring-1 ${
+                      m.hasta
+                        ? "bg-surface-2 text-text ring-border"
+                        : "bg-teal-600/12 text-teal-700 ring-teal-500/40 dark:text-teal-300"
+                    }`}
+                  >
+                    {fmtCantidad(m.reservada)}/{fmtCantidad(m.cantidad)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </VentanaAnclada>
+      )}
+    </>
+  );
+}
+
+/** Lo que Compras pidió para la OF (30/11/2026): qué, a quién, cuándo se
+ *  esperaba y cuándo llegó de verdad. Va entre lo asignado y lo gastado, que
+ *  es el orden en que pasa. El color del botón dice lo que importa de un vistazo:
+ *  rojo si algo sigue sin llegar con la fecha pasada, ámbar si sigue sin
+ *  llegar, apagado si todo llegó. */
+function ComprasHistorico({ of, compras }: { of: string; compras: CompraOF[] }) {
+  const { anclaje, alternar, cerrar } = useVentanaAnclada();
+  const hoy = hoyISO();
+  const pendientes = compras.filter((c) => c.recibida < c.pedida);
+  const tarde = pendientes.filter((c) => c.estimada && c.estimada < hoy).length;
+  const nota =
+    pendientes.length === 0
+      ? "Todo recibido"
+      : `${pendientes.length} sin llegar${tarde > 0 ? `, ${tarde} con la fecha pasada` : ""}`;
+  return (
+    <>
+      <button
+        type="button"
+        onClick={(e) => alternar(e.currentTarget)}
+        aria-expanded={anclaje !== null}
+        aria-haspopup="dialog"
+        title={`Lo que Compras pidió para esta OF. ${nota}.`}
+        className={`${BOTON_DETALLE} ${
+          tarde > 0
+            ? "text-red-700 dark:text-red-300"
+            : pendientes.length > 0
+              ? "text-amber-700 dark:text-amber-300"
+              : "text-text-muted"
+        }`}
+      >
+        <IconoCaja />
+        Compras
+        <span className="rounded-full bg-text-muted/15 px-1.5 text-[10px] font-bold text-text ring-1 ring-border-strong">
+          {compras.length}
+        </span>
+      </button>
+      {anclaje && (
+        <VentanaAnclada anclaje={anclaje} onCerrar={cerrar} etiqueta={`Compras de la OF ${of}`}>
+          <CabeceraVentana
+            titulo="Pedido por Compras"
+            cuantos={compras.length}
+            nota={nota}
+            claseNota={
+              tarde > 0
+                ? "text-red-700 dark:text-red-300"
+                : pendientes.length > 0
+                  ? "text-amber-700 dark:text-amber-300"
+                  : "text-text-muted"
+            }
+          />
+          <ListaCompras compras={compras} hoy={hoy} />
+        </VentanaAnclada>
+      )}
+    </>
+  );
+}
+
 /** Lo que salió de verdad del almacén (RPS, `CPRImputationMaterialMO`). Sale
  *  SIEMPRE, también en una OF sin nada asignado: con el 57 % de las OF que
  *  gastan sin nada apuntado, escondiendo el botón se perdía justo lo que esto
@@ -266,7 +442,7 @@ function MaterialGastado({
         title="Material que salió del almacén para esta OF, según RPS."
         className={`${BOTON_DETALLE} ${n > 0 ? "text-teal-700 dark:text-teal-300" : "text-text-muted"}`}
       >
-        <IconoCaja />
+        <IconoSalida />
         Gastado
         <span className="rounded-full bg-text-muted/15 px-1.5 text-[10px] font-bold text-text ring-1 ring-border-strong">
           {n}
