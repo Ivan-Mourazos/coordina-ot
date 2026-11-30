@@ -2,7 +2,7 @@
 
 import { memo, useEffect, useRef, useState } from "react";
 import type { OF, Operario, Pedido } from "@/lib/types";
-import { comprasPendientes, estadoMaterialDe, hoyISO } from "@/lib/types";
+import { hoyISO, resumenMaterial } from "@/lib/types";
 import { ChipComprometida } from "./ChipComprometida";
 import { PedidoScan } from "./PedidoScan";
 import { MenuAsignar } from "./MenuAsignar";
@@ -70,9 +70,12 @@ export const PedidoCardView = memo(function PedidoCardView({
   // El material, en la esquina de la miniatura: se decide coger un pedido
   // mirando esto, y antes el 🧵 solo aparecía si YA había reserva — o sea, la
   // mitad de la información. Ahora dice en qué punto está (ver estadoMaterial
-  // en types.ts): asignado sin reservar, a medias, o cubierto.
-  const material = estadoMaterialDe(ofs);
-  const compras = comprasPendientes(ofs, hoyISO());
+  // en types.ts): asignado sin reservar, a medias, o cubierto. Con el mismo
+  // criterio que la columna de la Lista (`resumenMaterial`): una compra sin
+  // llegar quita el verde a la reserva completa.
+  const resumen = resumenMaterial(ofs, hoyISO());
+  const material = resumen.paso;
+  const compras = resumen.compras;
   // Lo que GRITA, en una banda arriba del todo y no como chip en una esquina:
   // los chips tapaban el punto de prioridad y se peleaban con el botón de
   // asignar por el mismo sitio. Nunca salen los dos: si han vuelto a escanear
@@ -207,15 +210,17 @@ export const PedidoCardView = memo(function PedidoCardView({
             <span
               title={
                 material === "reservado"
-                  ? "Almacén ha reservado todo el material"
-                  : material === "aMedias"
-                    ? "Almacén ha reservado solo parte del material"
+                  ? compras.porLlegar > 0
+                    ? "Almacén ha reservado todo el material, pero falta lo pedido a Compras"
+                    : "Almacén ha reservado todo el material"
+                  : material === "parcial"
+                    ? `Almacén ha reservado ${resumen.cubiertas} de ${resumen.lineas} líneas de material`
                     : "Material asignado, Almacén todavía no lo ha reservado"
               }
               className={`grid size-4 cursor-help place-items-center rounded text-[9px] shadow-sm ring-1 ring-black/10 ${
-                material === "reservado"
+                material === "reservado" && compras.porLlegar === 0
                   ? "bg-teal-500/90"
-                  : material === "aMedias"
+                  : material === "parcial"
                     ? "bg-amber-400/95"
                     : "bg-white/95"
               }`}

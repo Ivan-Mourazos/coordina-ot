@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CompraOF } from "../types";
-import { comprasPendientes, estadoMaterial, estadoMaterialDe, margenReserva } from "../types";
+import { comprasPendientes, estadoMaterial, estadoMaterialDe, margenReserva, resumenMaterial } from "../types";
 
 // El recorrido del material tiene tres manos —OT asigna, Almacén reserva,
 // Compras pide— y lo que se pregunta mirando un pedido es siempre lo mismo:
@@ -167,5 +167,63 @@ describe("compras pendientes de un pedido", () => {
       porLlegar: 1,
       tarde: 0,
     });
+  });
+});
+
+describe("resumen del material para OT: asignado → reservado → comprado", () => {
+  const hoy = "2026-08-15";
+  const m = (cantidad: number, reservada: number) => ({ descripcion: "LONA", cantidad, reservada });
+  const c = (p: Partial<CompraOF> = {}): CompraOF => ({ articulo: "TUBO", pedida: 2, recibida: 0, ...p });
+
+  it("sin material ni compras, nada", () => {
+    expect(resumenMaterial([{}], hoy)).toEqual({
+      paso: null,
+      lineas: 0,
+      cubiertas: 0,
+      compras: { porLlegar: 0, tarde: 0, fecha: undefined },
+    });
+  });
+
+  it("asignado y nada reservado", () => {
+    expect(resumenMaterial([{ materiales: [m(5, 0), m(2, 0)] }], hoy).paso).toBe("asignado");
+  });
+
+  it("una línea a cero en otra OF ya no tapa lo reservado: es parcial", () => {
+    const r = resumenMaterial([{ materiales: [m(5, 5)] }, { materiales: [m(2, 0)] }], hoy);
+    expect(r).toMatchObject({ paso: "parcial", lineas: 2, cubiertas: 1 });
+  });
+
+  it("todo cubierto es reservado, con el margen de redondeo", () => {
+    expect(resumenMaterial([{ materiales: [m(3.9627, 3.96), m(2, 2)] }], hoy).paso).toBe("reservado");
+  });
+
+  it("lo recibido no cuenta como pendiente", () => {
+    expect(resumenMaterial([{ compras: [c({ recibida: 2, estimada: "2026-08-01" })] }], hoy).compras).toEqual({
+      porLlegar: 0,
+      tarde: 0,
+      fecha: undefined,
+    });
+  });
+
+  it("si nada va tarde, la última fecha prevista", () => {
+    const r = resumenMaterial([{ compras: [c({ estimada: "2026-08-20" }), c({ estimada: "2026-08-25" })] }], hoy);
+    expect(r.compras).toEqual({ porLlegar: 2, tarde: 0, fecha: "2026-08-25" });
+  });
+
+  it("si alguna va tarde, la vencida más antigua", () => {
+    const r = resumenMaterial(
+      [{ compras: [c({ estimada: "2026-08-10" }), c({ estimada: "2026-08-05" }), c({ estimada: "2026-08-30" })] }],
+      hoy,
+    );
+    expect(r.compras).toEqual({ porLlegar: 3, tarde: 2, fecha: "2026-08-05" });
+  });
+
+  it("si alguna pendiente no tiene fecha y ninguna va tarde, sin fecha", () => {
+    const r = resumenMaterial([{ compras: [c({ estimada: "2026-08-20" }), c({ estimada: undefined })] }], hoy);
+    expect(r.compras.fecha).toBeUndefined();
+  });
+
+  it("una recepción parcial sigue pendiente", () => {
+    expect(resumenMaterial([{ compras: [c({ recibida: 1, estimada: "2026-08-20" })] }], hoy).compras.porLlegar).toBe(1);
   });
 });

@@ -159,6 +159,67 @@ export function estadoMaterialDe(ofs: readonly { materiales?: MaterialAsignado[]
   return "reservado";
 }
 
+/** El material de un pedido en tres pasos, como lo lee OT en la Lista y la
+ *  tarjeta (Iván, 30/11/2026): asignado → reservado → comprado.
+ *
+ *  · `asignado`  hay material en la OF y Almacén no ha reservado nada.
+ *  · `parcial`   algo reservado, pero quedan líneas por cubrir (en la misma OF
+ *                o en otra del pedido). Antes una sola línea a cero dejaba el
+ *                pedido entero en «sin reservar» aunque el resto estuviera.
+ *  · `reservado` todas las líneas cubiertas.
+ *
+ *  Y aparte, lo que Compras tiene pedido y sin llegar. Una compra pendiente
+ *  quita el visto a la reserva aunque esté completa: RPS no dice para qué
+ *  línea es cada compra (ver la cabecera de este bloque), y puede ser lacado o
+ *  portes, pero mientras no llegue el pedido no está listo.
+ *
+ *  `fecha` es la que se enseña: si alguna va tarde, la vencida más antigua (lo
+ *  que ya bloquea); si no, la última prevista (cuándo estará todo). `undefined`
+ *  con compras pendientes = alguna no tiene fecha prevista.
+ *
+ *  NO sustituye a `estadoMaterialDe`: la vista de Producción sigue con su
+ *  criterio («sin reservar» es su alerta). */
+export interface ResumenMaterial {
+  paso: "asignado" | "parcial" | "reservado" | null;
+  lineas: number;
+  cubiertas: number;
+  compras: { porLlegar: number; tarde: number; fecha?: string };
+}
+
+export function resumenMaterial(
+  ofs: readonly { materiales?: MaterialAsignado[]; compras?: CompraOF[] }[],
+  hoy: string,
+): ResumenMaterial {
+  const lineas = ofs.flatMap((o) => o.materiales ?? []);
+  const estados = lineas.map(estadoMaterial);
+  const cubiertas = estados.filter((e) => e === "reservado").length;
+  const alguna = estados.some((e) => e !== "sinReservar");
+  const paso =
+    lineas.length === 0
+      ? null
+      : cubiertas === lineas.length
+        ? "reservado"
+        : alguna
+          ? "parcial"
+          : "asignado";
+
+  const pendientes = ofs.flatMap((o) => o.compras ?? []).filter((c) => c.recibida < c.pedida);
+  const vencidas = pendientes
+    .map((c) => c.estimada)
+    .filter((f): f is string => !!f && f < hoy)
+    .sort();
+  const sinFecha = pendientes.some((c) => !c.estimada);
+  const fecha =
+    vencidas[0] ??
+    (sinFecha ? undefined : pendientes.map((c) => c.estimada!).sort().at(-1));
+  return {
+    paso,
+    lineas: lineas.length,
+    cubiertas,
+    compras: { porLlegar: pendientes.length, tarde: vencidas.length, fecha },
+  };
+}
+
 /** Compras de un conjunto de OF que aún no han llegado, y de esas cuántas
  *  llevan la fecha de entrega pasada. Es lo único del material que puede parar
  *  el trabajo sin que nadie avise. */

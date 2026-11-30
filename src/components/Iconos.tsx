@@ -37,6 +37,33 @@ export function IconoMaterial({ className = "size-3.5" }: Props) {
   );
 }
 
+/** Visto: un paso del material hecho. `doble` = el segundo paso (reservado),
+ *  como los dos vistos de un mensaje leído. */
+export function IconoVisto({ className = "size-3.5", doble = false }: Props & { doble?: boolean }) {
+  return (
+    <svg {...base} className={`shrink-0 ${className}`}>
+      {doble ? (
+        <>
+          <path d="M2 13l4 4 9-10" />
+          <path d="M11 16l1 1 9-10" />
+        </>
+      ) : (
+        <path d="M4 12.5l5 5L20 6" />
+      )}
+    </svg>
+  );
+}
+
+/** Medio círculo: un paso del material hecho a medias. */
+export function IconoMedio({ className = "size-3.5" }: Props) {
+  return (
+    <svg {...base} className={`shrink-0 ${className}`}>
+      <circle cx="12" cy="12" r="8" />
+      <path d="M12 4a8 8 0 0 1 0 16Z" fill="currentColor" />
+    </svg>
+  );
+}
+
 /** Etiqueta: la rotulación de la OF. */
 export function IconoEtiqueta({ className = "size-3.5" }: Props) {
   return (

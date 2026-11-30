@@ -1,8 +1,10 @@
 "use client";
 
-import type { CompraOF, MaterialAsignado } from "@/lib/types";
-import { comprasPendientes, estadoMaterial } from "@/lib/types";
+import { useEffect, useRef, useState, type MouseEvent } from "react";
+import type { CompraOF, MaterialAsignado, ResumenMaterial } from "@/lib/types";
+import { comprasPendientes, estadoMaterial, resumenMaterial } from "@/lib/types";
 import {
+  type Anclaje,
   BOTON_DETALLE,
   CabeceraVentana,
   LINEA,
@@ -10,7 +12,7 @@ import {
   VentanaAnclada,
   useVentanaAnclada,
 } from "./VentanaAnclada";
-import { IconoCaja, IconoMaterial } from "./Iconos";
+import { IconoCaja, IconoMaterial, IconoMedio, IconoVisto } from "./Iconos";
 
 // ─── El recorrido del material de la OF ──────────────────────────────────────
 // Tres manos, y en la oficina se llamaba "reservar" a la primera:
@@ -275,5 +277,178 @@ export function MaterialChip({
         </VentanaAnclada>
       )}
     </>
+  );
+}
+
+// ─── La celda de Material de la Lista (Iván, 30/11/2026) ─────────────────────
+// Tres pasos, y solo se ve el último al que ha llegado el pedido:
+//
+//   ✓  Asignado      hay material en la OF; Almacén aún no ha reservado.
+//   ✓✓ Reservado     Almacén lo ha cubierto todo.
+//   ◐  Reserva 2/5   reservado a medias (aunque sea en otra OF del pedido).
+//
+// Y si Compras tiene algo pedido sin llegar, la reserva pierde el visto (el
+// pedido no está listo) y debajo sale la compra con su fecha: «llega 12/12», o
+// en rojo «debía llegar 26/11». Sin material ni compras pendientes: «—».
+//
+// Al pasar el ratón (o con el foco) se abre la misma ventana que el botón
+// «Material» de cada OF, con el material y las compras por OF.
+
+type OFMaterial = {
+  id: string;
+  codigo: string;
+  descripcion: string;
+  materiales?: MaterialAsignado[];
+  compras?: CompraOF[];
+};
+
+/** Qué dice la celda, en palabras, para el lector de pantalla y el `title`. */
+function textoResumen(r: ResumenMaterial): string {
+  const partes: string[] = [];
+  if (r.paso === "asignado") partes.push("Material asignado, sin reservar");
+  if (r.paso === "parcial") partes.push(`Reservadas ${r.cubiertas} de ${r.lineas} líneas de material`);
+  if (r.paso === "reservado") partes.push("Material reservado por Almacén");
+  const { porLlegar, tarde, fecha } = r.compras;
+  if (porLlegar > 0) {
+    const n = `${porLlegar} compra${porLlegar === 1 ? "" : "s"} sin llegar`;
+    partes.push(
+      tarde > 0
+        ? `${n}, ${tarde} con la fecha pasada (debía llegar el ${dm(fecha)})`
+        : fecha
+          ? `${n}, todo llega el ${dm(fecha)}`
+          : `${n}, alguna sin fecha prevista`,
+    );
+  }
+  return partes.join(" · ") || "Sin material asignado";
+}
+
+/** Detalle por OF: el mismo contenido que el botón «Material» de cada una,
+ *  con el código de la OF encima cuando el pedido tiene varias. */
+function DetallePorOF({ ofs, hoy }: { ofs: readonly OFMaterial[]; hoy: string }) {
+  const con = ofs.filter((o) => (o.materiales?.length ?? 0) > 0 || (o.compras?.length ?? 0) > 0);
+  if (con.length === 1) {
+    return <DetalleMaterial materiales={con[0].materiales ?? []} compras={con[0].compras ?? []} hoy={hoy} />;
+  }
+  return (
+    <div className="space-y-3">
+      {con.map((o) => (
+        <section key={o.id}>
+          <p className="mb-1 truncate text-[11px] font-bold text-text" title={o.descripcion}>
+            {o.codigo}
+            <span className="font-normal text-text-muted"> · {o.descripcion}</span>
+          </p>
+          <div className="rounded-lg bg-surface-2 p-2">
+            <DetalleMaterial materiales={o.materiales ?? []} compras={o.compras ?? []} hoy={hoy} />
+          </div>
+        </section>
+      ))}
+    </div>
+  );
+}
+
+const ESPERA_ABRIR = 250;
+const ESPERA_CERRAR = 150;
+
+export function MaterialCelda({
+  ofs,
+  hoy,
+  onClick,
+}: {
+  ofs: readonly OFMaterial[];
+  hoy: string;
+  /** Clic en la celda (no dentro de la ventana): la Lista despliega la fila. */
+  onClick?: (e: MouseEvent<HTMLElement>) => void;
+}) {
+  const r = resumenMaterial(ofs, hoy);
+  const [anclaje, setAnclaje] = useState<Anclaje | null>(null);
+  const temporizador = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(temporizador.current), []);
+
+  const { porLlegar, tarde, fecha } = r.compras;
+  if (r.paso === null && porLlegar === 0) {
+    return (
+      <span className="text-[11px] text-text-muted" title="Sin material asignado en las OF">
+        —
+      </span>
+    );
+  }
+
+  const abrirEn = (el: HTMLElement, espera: number) => {
+    clearTimeout(temporizador.current);
+    temporizador.current = setTimeout(() => setAnclaje({ rect: el.getBoundingClientRect(), el }), espera);
+  };
+  const cerrarEn = (espera: number) => {
+    clearTimeout(temporizador.current);
+    temporizador.current = setTimeout(() => setAnclaje(null), espera);
+  };
+  const conCompras = porLlegar > 0;
+  const resumen = textoResumen(r);
+
+  return (
+    <span
+      tabIndex={0}
+      aria-label={resumen}
+      aria-haspopup="dialog"
+      aria-expanded={anclaje !== null}
+      className="pointer-events-auto relative inline-flex cursor-default flex-col gap-0.5 rounded text-[11px] leading-4 outline-none focus-visible:ring-2 focus-visible:ring-brand-400"
+      onPointerEnter={(e) => (anclaje ? clearTimeout(temporizador.current) : abrirEn(e.currentTarget, ESPERA_ABRIR))}
+      onPointerLeave={() => cerrarEn(ESPERA_CERRAR)}
+      onFocus={(e) => {
+        if (e.target === e.currentTarget) abrirEn(e.currentTarget, 0);
+      }}
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) cerrarEn(0);
+      }}
+      onClick={(e) => {
+        // Lo que se pulse dentro de la ventana no despliega la fila.
+        if ((e.target as Element).closest("[popover]")) return;
+        onClick?.(e);
+      }}
+    >
+      {r.paso && (
+        <span
+          aria-hidden
+          className={`inline-flex items-center gap-1 ${
+            r.paso === "parcial"
+              ? "font-semibold text-amber-700 dark:text-amber-300"
+              : conCompras
+                ? "text-text-muted"
+                : r.paso === "reservado"
+                  ? "font-semibold text-teal-700 dark:text-teal-300"
+                  : "text-emerald-700 dark:text-emerald-300"
+          }`}
+        >
+          {r.paso === "parcial" ? (
+            <IconoMedio className="size-3" />
+          ) : conCompras ? (
+            <IconoMaterial className="size-3" />
+          ) : (
+            <IconoVisto className="size-3" doble={r.paso === "reservado"} />
+          )}
+          {r.paso === "asignado"
+            ? "Asignado"
+            : r.paso === "reservado"
+              ? "Reservado"
+              : `Reserva ${r.cubiertas}/${r.lineas}`}
+        </span>
+      )}
+      {conCompras && (
+        <span
+          aria-hidden
+          className={`inline-flex items-center gap-1 whitespace-nowrap ${
+            tarde > 0 ? "font-semibold text-red-700 dark:text-red-300" : "text-amber-700 dark:text-amber-300"
+          }`}
+        >
+          <IconoCaja className="size-3" />
+          {tarde > 0 ? `debía llegar ${dm(fecha)}` : fecha ? `llega ${dm(fecha)}` : "pedido, sin fecha"}
+        </span>
+      )}
+
+      {anclaje && (
+        <VentanaAnclada anclaje={anclaje} onCerrar={() => setAnclaje(null)} etiqueta="Material y compras del pedido" ancho={340}>
+          <DetallePorOF ofs={ofs} hoy={hoy} />
+        </VentanaAnclada>
+      )}
+    </span>
   );
 }

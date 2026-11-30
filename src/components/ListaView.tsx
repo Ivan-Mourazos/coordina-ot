@@ -3,16 +3,16 @@
 import { PedidoCodigo } from "./PedidoCodigo";
 
 import { useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
-import type { EstadoMaterial, Operario, Pedido } from "@/lib/types";
+import type { Operario, Pedido, ResumenMaterial } from "@/lib/types";
 import {
-  comprasPendientes,
   estaFinalizado,
-  estadoMaterialDe,
   familiasDe,
   hoyISO,
   piezasTotal,
+  resumenMaterial,
   tiempoTotalOF,
 } from "@/lib/types";
+import { MaterialCelda } from "./MaterialChip";
 import { ESTADO, fmtMin, fmtMinEnteros, PRIORIDAD, ROL } from "@/lib/estado";
 import { FASES, faseDePedido } from "@/lib/fases-tablero";
 import { estadoDePedido, type TramoEstado } from "@/lib/frase-estado";
@@ -714,7 +714,7 @@ export function ListaView({
                     {fase ? <Quien tramos={tramos} /> : <Estado tramos={tramos} />}
                   </div>
                   <div className={`pointer-events-none min-w-0 ${columnaMaterial}`}>
-                    <MaterialFila p={p} hoy={hoy} />
+                    <MaterialCelda ofs={p.ofs} hoy={hoy} onClick={pasarClicAFila} />
                   </div>
                   {/* Terminado: la urgencia pierde color y solo se atenúa el
                       dibujo. Las fechas históricas siguen siendo datos que
@@ -868,8 +868,8 @@ function Detalle({
 }) {
   const llevado = p.ofs.reduce((n, of) => n + tiempoTotalOF(of), 0);
   const estimado = p.ofs.reduce((n, of) => n + of.tiempoEstimadoMin, 0);
-  const material = estadoMaterialDe(p.ofs);
-  const compras = comprasPendientes(p.ofs, hoy);
+  const material = resumenMaterial(p.ofs, hoy);
+  const compras = material.compras;
   const avisos = [...new Set(p.ofs.flatMap((of) => of.avisos ?? []))];
 
   return (
@@ -887,9 +887,13 @@ function Detalle({
               <span className="text-text-muted"> / est. {fmtMin(estimado)}</span>
             </Dato>
           )}
-          {material && (
+          {material.paso && (
             <Dato label="Material">
-              <span className={MATERIAL[material].clase}>{MATERIAL[material].texto}</span>
+              <span className={MATERIAL[material.paso].clase}>
+                {material.paso === "parcial"
+                  ? `reservado ${material.cubiertas} de ${material.lineas}`
+                  : MATERIAL[material.paso].texto}
+              </span>
             </Dato>
           )}
           {compras.porLlegar > 0 && (
@@ -927,42 +931,13 @@ function Detalle({
   );
 }
 
-/** Cómo se dice el estado del material del pedido. Los tres son estados de
- *  ALMACÉN, no de OT: lo único que cambia para nosotros es si hay que contar
- *  con que falte. */
-const MATERIAL: Record<EstadoMaterial, { texto: string; clase: string }> = {
+/** Cómo se dice en el desplegable el paso al que ha llegado el material (ver
+ *  `resumenMaterial`). La celda de la fila es `MaterialCelda`. */
+const MATERIAL: Record<NonNullable<ResumenMaterial["paso"]>, { texto: string; clase: string }> = {
+  asignado: { texto: "asignado, sin reservar", clase: "text-text" },
+  parcial: { texto: "reservado a medias", clase: "font-semibold text-amber-800 dark:text-amber-300" },
   reservado: { texto: "reservado", clase: "text-teal-700 dark:text-teal-300" },
-  aMedias: { texto: "a medias", clase: "font-semibold text-amber-800 dark:text-amber-300" },
-  sinReservar: { texto: "sin reservar", clase: "text-text-muted" },
 };
-
-/** El material del pedido en una celda: cómo lo tiene Almacén y, si Compras
- *  espera algo, cuántas líneas y si alguna va tarde. Es lo mismo que el
- *  desplegable dice en "Material" y "Compras", en corto. */
-function MaterialFila({ p, hoy }: { p: Pedido; hoy: string }) {
-  const material = estadoMaterialDe(p.ofs);
-  const compras = comprasPendientes(p.ofs, hoy);
-  if (!material && compras.porLlegar === 0) {
-    return (
-      <span className="text-[11px] text-text-muted" title="Sin material asignado en las OF">
-        —
-      </span>
-    );
-  }
-  return (
-    <span className="flex flex-col text-[11px] leading-4">
-      {material && <span className={MATERIAL[material].clase}>{MATERIAL[material].texto}</span>}
-      {compras.porLlegar > 0 && (
-        <span
-          className={compras.tarde > 0 ? "font-semibold text-error" : "text-text-muted"}
-          title={compras.tarde > 0 ? `${compras.tarde} con la fecha de entrega pasada` : undefined}
-        >
-          {compras.porLlegar} en compras{compras.tarde > 0 ? " · tarde" : ""}
-        </span>
-      )}
-    </span>
-  );
-}
 
 function Dato({ label, children }: { label: string; children: React.ReactNode }) {
   return (
