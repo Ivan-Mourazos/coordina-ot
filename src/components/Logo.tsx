@@ -10,6 +10,8 @@ import idClaro from "../../public/coordina-id-claro.png";
 import idOscuro from "../../public/coordina-id-oscuro.png";
 import opClaro from "../../public/coordina-op-claro.png";
 import opOscuro from "../../public/coordina-op-oscuro.png";
+import prClaro from "../../public/coordina-pr-claro.png";
+import prOscuro from "../../public/coordina-pr-oscuro.png";
 
 const IMAGENES: Record<SiglasLogo | "solo", { claro: StaticImageData; oscuro: StaticImageData }> = {
   solo: { claro: soloClaro, oscuro: soloOscuro },
@@ -17,6 +19,7 @@ const IMAGENES: Record<SiglasLogo | "solo", { claro: StaticImageData; oscuro: St
   DG: { claro: dgClaro, oscuro: dgOscuro },
   ID: { claro: idClaro, oscuro: idOscuro },
   OP: { claro: opClaro, oscuro: opOscuro },
+  PR: { claro: prClaro, oscuro: prOscuro },
 };
 
 /** Con siglas el logo es más ancho que el de antes (1672 px de ancho en el

@@ -360,21 +360,24 @@ export function VistaBelen({
 
   return (
     <div className="min-h-full">
-      <header className="glass-header sticky top-0 z-30 flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2">
+      {/* La misma cabecera que el tablero de OT (Iván, 30/11/2026): `cabecera-ot`
+          le da el fondo de la página, los botones con contorno fino y las
+          pestañas sin carril (app/hero.css). El logo lleva «PR». */}
+      <header className="glass-header cabecera-ot sticky top-0 z-30 flex flex-wrap items-center gap-x-3 gap-y-2 px-5 py-2.5">
         {/* El logo lleva al inicio, como en cualquier web. */}
         <button
           type="button"
           onClick={irAlInicio}
           aria-label="Ir al inicio"
           title="Ir al inicio"
-          className="rounded-lg transition-transform active:scale-[.97] focus:outline-none focus-visible:ring-2 focus-visible:ring-focus motion-reduce:transition-none"
+          className="-my-3 shrink-0 rounded-lg transition-transform active:scale-[.97] focus:outline-none focus-visible:ring-2 focus-visible:ring-focus motion-reduce:transition-none"
         >
-          <Logo height={38} />
+          <Logo siglas="PR" />
         </button>
         <div
           role="tablist"
           aria-label="Secciones"
-          className="tira-3d glass-chip inline-flex flex-wrap rounded-lg p-[3px]"
+          className="tira-3d tira-cabecera glass-chip inline-flex flex-wrap rounded-lg p-[3px]"
           onKeyDown={(e) => {
             const i = PESTANAS.findIndex((p) => p.id === pestana);
             let destino: number | null = null;
@@ -398,7 +401,7 @@ export function VistaBelen({
               aria-controls={`panel-${p.id}`}
               tabIndex={p.id === pestana ? 0 : -1}
               onClick={() => irAPestana(p.id)}
-              className={`h-8 rounded-md px-3 text-[13px] font-semibold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-focus ${
+              className={`flex h-9 shrink-0 items-center whitespace-nowrap rounded-lg px-2.5 text-xs font-semibold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-focus min-[1440px]:px-3.5 ${
                 p.id === pestana
                   ? "pestana-activa"
                   : "text-text-muted hover:bg-[var(--glass-highlight)] hover:text-text"

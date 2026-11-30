@@ -71,6 +71,18 @@ const GLIFOS = {
         `M${x + TRAZO},${ARRIBA + TRAZO}H${recto}A${r2},${r2} 0 0,1 ${recto},${ARRIBA + alto - TRAZO}H${x + TRAZO}Z"/>`;
     },
   },
+  // La P con una pierna en diagonal desde la panza hasta la línea base
+  // (Producción, 30/11/2026).
+  R: {
+    ancho: 300,
+    svg: (x) => {
+      const alto = 236;
+      const pierna = 1.25 * TRAZO; // el trazo en diagonal pesa como el vertical
+      const desde = x + 130; // la pierna sale de la mitad de la panza
+      return GLIFOS.P.svg(x) +
+        `<path d="M${desde},${ARRIBA + alto - TRAZO}H${desde + pierna}L${x + 300},${BASE}H${x + 300 - pierna}Z"/>`;
+    },
+  },
   G: {
     ancho: 2 * R,
     svg: (x) => {
@@ -88,7 +100,9 @@ const GLIFOS = {
 };
 
 // "" = sin siglas («solo»): para entrar y para lo que no es de una sección.
-export const SIGLAS = ["", "OT", "DG", "ID", "OP"];
+// `node scripts/genera-logos.mjs PR` genera solo esas siglas y no reescribe el resto.
+export const SIGLAS = ["", "OT", "DG", "ID", "OP", "PR"];
+const SOLO = process.argv.slice(2);
 const FIN_TEXTO = 1310; // donde acaba «Coordina»: ahí acaba la línea sin siglas
 
 const { data: orig, info } = await sharp(ORIGEN).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
@@ -115,6 +129,7 @@ function capa(ancho, quePixel) {
 const clamp = (v) => Math.max(0, Math.min(1, v));
 
 for (const siglas of SIGLAS) {
+  if (SOLO.length && !SOLO.includes(siglas)) continue;
   const [a, b] = siglas.split("").map((c) => GLIFOS[c]);
   const xb = a ? X0 + a.ancho + HUECO : 0;
   const derecha = a ? xb + b.ancho : FIN_TEXTO;

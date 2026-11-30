@@ -31,7 +31,7 @@ export type SeccionId = "ot" | "diseno" | "impresion";
 /** Las siglas del logo según dónde estás (Iván, 14/10/2026: la web se llama
  *  «Coordina» y el logo dice de qué oficina es la pantalla). OP es la vista de
  *  Dirección (Carlos, Esteban): sale con la vista de solo lectura del tablero. */
-export type SiglasLogo = "OT" | "DG" | "ID" | "OP";
+export type SiglasLogo = "OT" | "DG" | "ID" | "OP" | "PR";
 
 export interface Seccion {
   id: SeccionId;

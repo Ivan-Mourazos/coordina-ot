@@ -2913,7 +2913,7 @@ export function Board({
           <BuscadorGlobal
             // A la derecha, junto a la campana y tu nombre (30/11/2026): pegado
             // a «Calendario» dejaba 300 px vacíos hasta la campana.
-            className="order-4 col-span-2 w-full lg:order-none lg:ml-auto lg:w-auto lg:shrink-0 min-[1440px]:w-[28rem]"
+            className="order-4 col-span-2 w-full lg:order-none lg:ml-auto lg:w-auto lg:shrink-0 min-[1440px]:min-w-[24rem] min-[1440px]:max-w-xl min-[1440px]:flex-1"
             pedidos={pedidos}
             nombre={nombreDeOperario}
             onAbrirPedido={abrirPedido}
