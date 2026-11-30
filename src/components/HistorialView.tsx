@@ -11,7 +11,7 @@ import { FamiliaIcon, FamiliaTag } from "./FamiliaTag";
 import { HistorialDrawer } from "./HistorialDrawer";
 import { SelectorFecha } from "./SelectorFecha";
 import { Quien } from "./HistorialQuien";
-import { OFsDeLaFicha } from "./HistorialCentros";
+import { OFsPorOF } from "./HistorialCentros";
 import { OpDot, Select } from "./Select";
 import { PedidoCodigo } from "./PedidoCodigo";
 import { FilaDesplegable } from "./FilaDesplegable";
@@ -66,12 +66,16 @@ export const FILTROS_HISTORIAL_INICIALES: FiltrosHistorial = {
  *  columna vacía al final, de cuando las listas iban a todo el ancho del
  *  monitor; con la web centrada a 1.800 px (ver Board) solo dejaba la mitad
  *  derecha en blanco.
+ *  El cliente tiene tope y el sobrante va en una columna vacía ANTES del
+ *  tiempo (comité, 30/11/2026): con el cliente llevándoselo todo, familia y
+ *  técnicos quedaban a 600 px del nombre, y se leen juntos («el de Balayo, de
+ *  Lonas, lo hizo Ángel»). El tiempo sigue pegado al borde derecho.
  *  Dos literales enteros y no uno construido: Tailwind solo compila las
  *  clases que ve escritas. */
 const COLUMNAS_POR_DIA =
-  "grid grid-cols-[28px_136px_minmax(0,1fr)_112px_minmax(150px,22rem)_64px] items-center gap-x-3";
+  "grid grid-cols-[28px_136px_minmax(0,34rem)_112px_minmax(150px,22rem)_minmax(0,1fr)_96px] items-center gap-x-3";
 const COLUMNAS_BUSCANDO =
-  "grid grid-cols-[28px_136px_minmax(0,1fr)_112px_minmax(150px,22rem)_64px_72px] items-center gap-x-3";
+  "grid grid-cols-[28px_136px_minmax(0,34rem)_112px_minmax(150px,22rem)_minmax(0,1fr)_96px_72px] items-center gap-x-3";
 
 /** División entre grupos de filtros: la misma raya que la barra de Pendientes. */
 function SeparadorFiltros() {
@@ -204,8 +208,8 @@ export function HistorialView({
   const columnas = buscando ? COLUMNAS_BUSCANDO : COLUMNAS_POR_DIA;
   const cabeceraColumnas = (
     <>
-      <span /><span>Pedido</span><span>Cliente</span><span>Familia</span><span>Quién</span>
-      <span className="text-right">Tiempo {CENTRO_CORTO[seccion]}</span>
+      <span /><span>Pedido</span><span>Cliente</span><span>Familia</span><span>Quién</span><span />
+      <span className="text-right">Tiempo</span>
       {buscando && <span>Fecha</span>}
     </>
   );
@@ -541,6 +545,7 @@ function FilaHistorial({
          se va es la caja que envolvía a todas las filas (`sinCaja` arriba),
          que con las filas ya en tarjeta pintaba un fondo de más por detrás. */
       tarjeta
+      realce
       celdas={
         <>
           <div className="pointer-events-none flex min-w-0 items-baseline gap-1.5">
@@ -554,16 +559,21 @@ function FilaHistorial({
               </span>
             )}
           </div>
+          {/* El cliente a 13 px, como en Pendientes: es lo que se busca con
+              los ojos. El estado (pase parcial) fuera del recorte: con un
+              cliente largo se cortaba justo él. */}
           <span
-            className={`pointer-events-none min-w-0 truncate text-[11px] ${deOtroCentro ? "text-text-muted" : "text-text"}`}
+            className="pointer-events-none flex min-w-0 items-baseline gap-2"
             title={[item.cliente, item.negocio].filter(Boolean).join(" · ")}
           >
-            {item.cliente ?? "—"}
-            {negocioAparte(item.cliente, item.negocio) && (
-              <span className="text-text-muted"> · {negocioAparte(item.cliente, item.negocio)}</span>
-            )}
+            <span className={`min-w-0 truncate text-[13px] font-medium ${deOtroCentro ? "text-text-muted" : "text-text"}`}>
+              {item.cliente ?? "—"}
+              {negocioAparte(item.cliente, item.negocio) && (
+                <span className="text-xs font-normal text-text-muted"> · {negocioAparte(item.cliente, item.negocio)}</span>
+              )}
+            </span>
             {item.estadoActual && (
-              <span className="font-semibold text-amber-700 dark:text-amber-300"> · {item.estadoActual}</span>
+              <span className="shrink-0 text-[11px] font-semibold text-amber-700 dark:text-amber-300">{item.estadoActual}</span>
             )}
           </span>
           <span
@@ -576,13 +586,20 @@ function FilaHistorial({
           <div className="pointer-events-none min-w-0 text-[11px] leading-4 text-text-muted">
             <Quien item={item} />
           </div>
+          <span aria-hidden="true" />
+          {/* El centro DELANTE de la cifra, en cada fila (comité, 30/11/2026):
+              la cabecera de columnas se queda arriba al bajar, y un «5h 17m»
+              suelto no decía si era de OT o de Taller. */}
           <div
-            className={`pointer-events-none text-right font-mono text-[11px] tabular-nums ${deOtroCentro ? "text-text-muted" : "text-text"}`}
+            className={`pointer-events-none whitespace-nowrap text-right text-xs tabular-nums ${deOtroCentro ? "text-text-muted" : "text-text"}`}
             title={item.minutos === undefined
               ? "No se pudo leer el tiempo imputado"
               : `Tiempo imputado en RPS a las tareas de ${deOtroCentro ? item.otrosCentros!.map((c) => CENTRO_CORTO[c]).join(" y ") : CENTRO_CORTO[seccion]}`}
           >
-            {item.minutos === undefined ? "—" : fmtMin(item.minutos)}
+            <span className="mr-1 text-[10px] font-medium text-text-muted">
+              {deOtroCentro ? item.otrosCentros!.map((c) => CENTRO_CORTO[c]).join(" · ") : CENTRO_CORTO[seccion]}
+            </span>
+            <span className="font-mono font-semibold">{item.minutos === undefined ? "—" : fmtMin(item.minutos)}</span>
           </div>
           {conFecha && (
             <div
@@ -598,11 +615,10 @@ function FilaHistorial({
         <>
           {cargando && <p className="py-1 text-xs text-text-muted">Cargando OF…</p>}
           {error && <p className="py-1 text-xs text-error">No se pudieron cargar las OF.</p>}
-          {/* El mismo desglose por centro de la ficha y de Pendientes, con
-              los mismos botones de material: asignado, compras y gastado. */}
+          {/* Por OF y no por centro (comité, 30/11/2026): ver `OFsPorOF`. */}
           {ofs && (
             <div className="py-1">
-              <OFsDeLaFicha
+              <OFsPorOF
                 ofs={ofs}
                 seccion={seccion}
                 gastado={gastado}
