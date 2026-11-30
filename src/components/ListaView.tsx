@@ -1214,15 +1214,31 @@ function EtiquetaListo() {
 /** El comentario del comercial en la fila desplegada, plegado a una línea
  *  como en la ficha (ComentarioPedido): casi siempre es el mismo texto legal
  *  de TGM y, entero, ocupaba dos líneas de 1.500 px en cada pedido abierto. */
-function ComentarioComercial({ texto }: { texto: string }) {
+function ComentarioComercial({ texto: crudo }: { texto: string }) {
   const [abierto, setAbierto] = useState(false);
-  const largo = texto.length > 140 || texto.includes("\n");
+  // RPS lo guarda con saltos de línea y espacios al final: con ellos, un
+  // comentario de una línea salía con «Ver más» (Iván, 30/11/2026).
+  const texto = crudo.trim();
+  // «Ver más» solo si de verdad no cabe en una línea: se mide plegado, en vez
+  // de adivinarlo por el número de letras.
+  const parrafo = useRef<HTMLParagraphElement>(null);
+  const [cortado, setCortado] = useState(false);
+  useLayoutEffect(() => {
+    const p = parrafo.current;
+    if (!p || abierto) return;
+    const medir = () => setCortado(p.scrollHeight > p.clientHeight + 1);
+    medir();
+    const observador = new ResizeObserver(medir);
+    observador.observe(p);
+    return () => observador.disconnect();
+  }, [texto, abierto]);
+  const largo = abierto || cortado;
   return (
     // Texto que se lee y no se pulsa: una raya a la izquierda y un ancho de
     // lectura, como los avisos de Producción (30/11/2026). Antes iba hundido
     // en el color de la página y parecía un agujero en la tarjeta.
     <div className="max-w-[80ch] border-l-[3px] border-border-strong pl-2.5 text-[11px] leading-5 text-text">
-      <p className={abierto || !largo ? "whitespace-pre-line" : "line-clamp-1"}>
+      <p ref={parrafo} className={abierto ? "whitespace-pre-line" : "line-clamp-1 whitespace-pre-line"}>
         <span className="font-semibold text-text-muted">Comercial: </span>
         {texto}
       </p>
