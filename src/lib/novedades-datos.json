@@ -1,7 +1,7 @@
 [
   {
     "id": "2026-11-30",
-    "hasta": "68257f9",
+    "hasta": "97bc92c",
     "cambios": [
       {
         "tipo": "nuevo",
@@ -9,6 +9,12 @@
         "apartado": "ot",
         "detalle": "Las reservas se guardan desde hoy; en pedidos anteriores sale «no consta».",
         "tanda": 2
+      },
+      {
+        "tipo": "nuevo",
+        "titulo": "En Pendientes eliges qué fechas ver en el recorrido, y la comprometida sale como la meta del pedido",
+        "apartado": "ot",
+        "tanda": 3
       },
       {
         "tipo": "mejor",
