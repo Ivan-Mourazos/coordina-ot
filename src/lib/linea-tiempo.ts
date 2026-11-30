@@ -7,7 +7,7 @@ import { diasEntre } from "./fechas";
 // "¿voy con tiempo?" se contesta mirando, sin restar fechas de cabeza.
 
 export interface HitoLinea {
-  clave: "creacion" | "planificacion" | "fabricacion" | "solicitada";
+  clave: "creacion" | "planificacion" | "fabricacion" | "solicitada" | "comprometida";
   etiqueta: string;
   iso: string;
   /** Posición en la línea, de 0 a 100. */
@@ -43,6 +43,7 @@ const ETIQUETA = {
   planificacion: "Planificación",
   fabricacion: "Fabricación",
   solicitada: "Solicitada",
+  comprometida: "Comprometida",
 } as const;
 
 /** Separa etiquetas que caerían una encima de otra.
@@ -127,6 +128,7 @@ export const ETIQUETA_CORTA: Record<HitoLinea["clave"], string> = {
   planificacion: "Plan.",
   fabricacion: "Fab.",
   solicitada: "Solic.",
+  comprometida: "Comp.",
 };
 
 /** Hitos que NO caen en su sitio de siempre.
@@ -138,7 +140,10 @@ export const ETIQUETA_CORTA: Record<HitoLinea["clave"], string> = {
  *  cuál es cuál (30/10 · 23/11 · 26/11 · 14/12: el 23/11 era la entrega). Esos,
  *  y solo esos, llevan nombre corto delante. Dos fechas del mismo día no
  *  cuentan como desorden. */
-export function fueraDeOrden(hitos: HitoLinea[]): Set<HitoLinea["clave"]> {
+export function fueraDeOrden(todos: HitoLinea[]): Set<HitoLinea["clave"]> {
+  // La comprometida no tiene sitio fijo (lleva siempre su nombre): no cuenta
+  // para el orden, o descolocaría a las demás.
+  const hitos = todos.filter((h) => ORDEN_NATURAL.includes(h.clave));
   const esperado = ORDEN_NATURAL.filter((c) => hitos.some((h) => h.clave === c));
   const real = [...hitos]
     .sort((a, b) => a.iso.localeCompare(b.iso) || ORDEN_NATURAL.indexOf(a.clave) - ORDEN_NATURAL.indexOf(b.clave))
@@ -169,7 +174,9 @@ export function agruparMismoDia(hitos: HitoLinea[]): { iso: string; pct: number;
  *  pinta en discontinua: es lo que no debería pasar. La escala sigue siendo la
  *  real; solo cambia el trazo. */
 export function pctSolicitada(hitos: HitoLinea[]): number {
-  return hitos.find((h) => h.clave === "solicitada")?.pct ?? 100;
+  // Con comprometida en la línea, la meta es ella (Iván, 30/11/2026: «es más
+  // importante incluso que la solicitada»).
+  return (hitos.find((h) => h.clave === "comprometida") ?? hitos.find((h) => h.clave === "solicitada"))?.pct ?? 100;
 }
 
 /** Parte un trozo de línea [desde, hasta] en lo que va antes de la solicitada
@@ -217,6 +224,7 @@ const QUE_ES: Record<HitoLinea["clave"], string> = {
   planificacion: "Día en que debería estar planteado",
   fabricacion: "Fin de fabricación previsto",
   solicitada: "Cuando el cliente lo quiere instalado",
+  comprometida: "Fecha que Producción ha comprometido con el cliente",
 };
 
 /** El texto del globo de un punto (o de varios que caen el mismo día). */
@@ -288,8 +296,22 @@ export function lineaTiempo(
     fechaFabricacion?: string;
     /** La entrega que pide el cliente. */
     fechaEntrega: string;
+    /** La que Producción ha comprometido con el cliente. Solo entra en la
+     *  línea si se pide (`conComprometida`). */
+    fechaComprometida?: string;
   },
   hoy: string,
+  {
+    conComprometida = false,
+    ocultos,
+  }: {
+    /** La fila de Pendientes la pinta como un hito más (30/11/2026). */
+    conComprometida?: boolean;
+    /** Hitos que quien mira ha apagado en la leyenda: no se pintan ni cuentan
+     *  para la escala, que se rehace con los que quedan. Si se apagaran todos,
+     *  se ignora (una línea sin fechas no dice nada). */
+    ocultos?: ReadonlySet<HitoLinea["clave"]>;
+  } = {},
 ): LineaTiempo {
   // Una fabricación ANTERIOR al planteo es imposible: no se termina de fabricar
   // algo que todavía no se ha planteado. RPS las da (AR.25.02771: planteo el
@@ -323,7 +345,7 @@ export function lineaTiempo(
   // que pintar el hito sería repetir la misma fecha dos veces en la misma
   // línea. Se deja fuera y manda la solicitada: la referencia del pedido pasa a
   // ser la entrega, que es lo único que se sabe de él.
-  const crudos = [
+  const todos: { clave: HitoLinea["clave"]; iso: string; referencia?: boolean }[] = [
     ...(p.fechaCreacion ? [{ clave: "creacion" as const, iso: p.fechaCreacion }] : []),
     ...(p.planificacionEstimada
       ? []
@@ -338,7 +360,12 @@ export function lineaTiempo(
       // colorea, en el sitio donde las demás colorean la planificada.
       referencia: p.planificacionEstimada === true,
     },
+    ...(conComprometida && p.fechaComprometida
+      ? [{ clave: "comprometida" as const, iso: p.fechaComprometida }]
+      : []),
   ];
+  const visibles = ocultos?.size ? todos.filter((h) => !ocultos.has(h.clave)) : todos;
+  const crudos = visibles.length ? visibles : todos;
   // Los extremos son los que marcan la escala, y no siempre son el primero y
   // el último de la lista: RPS deja fabricar después de la fecha solicitada
   // (pedido que va tarde) y eso tiene que verse, no salirse de la línea.
@@ -350,12 +377,15 @@ export function lineaTiempo(
     clave: h.clave,
     etiqueta: ETIQUETA[h.clave],
     iso: h.iso,
-    pct: total > 0 ? (diasEntre(inicio, h.iso) / total) * 100 : (i / (crudos.length - 1)) * 100,
+    pct:
+      total > 0
+        ? (diasEntre(inicio, h.iso) / total) * 100
+        : crudos.length > 1
+          ? (i / (crudos.length - 1)) * 100
+          : 50,
     // La planificación es la referencia siempre que exista; si no, lo es la
     // solicitada (ver arriba). Así quien pinta no necesita saber por qué.
-    ...(h.clave === "planificacion" || ("referencia" in h && h.referencia)
-      ? { referencia: true }
-      : {}),
+    ...(h.clave === "planificacion" || h.referencia ? { referencia: true } : {}),
   }));
 
   const brutoHoy = total > 0 ? (diasEntre(inicio, hoy) / total) * 100 : 50;
@@ -365,7 +395,8 @@ export function lineaTiempo(
     // se quede en el extremo ya dice "esto viene de antes" o "esto ya pasó".
     hoyPct: Math.min(100, Math.max(0, brutoHoy)),
     hoyFuera: brutoHoy < 0 || brutoHoy > 100,
-    diasParaEntrega: diasEntre(hoy, p.fechaEntrega),
+    // Contra la meta: la comprometida si está en la línea, si no la solicitada.
+    diasParaEntrega: diasEntre(hoy, hitos.find((h) => h.clave === "comprometida")?.iso ?? p.fechaEntrega),
   };
 }
 

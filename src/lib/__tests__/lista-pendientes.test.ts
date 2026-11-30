@@ -62,7 +62,9 @@ test("la lista vacía explica si es que no hay trabajo o es que lo tapa un filtr
   expect(conFiltros).toContain("Ningún pedido pasa los filtros");
 });
 
-test("un pedido sin procesar se lee entero: lo dice su píldora, no una fila apagada", () => {
+// Desde el 30/11/2026 no lleva la píldora «Sin procesar» (Iván: al abrirlo
+// ya se ve si tiene tareas); sigue sin pintarse apagado.
+test("un pedido sin procesar se lee entero, sin píldora ni fila apagada", () => {
   // Sin `fichandoRol`: PEDIDOS[0] trae una OF con el punto en vivo, que pinta
   // su propio anillo con `opacity-60` (el ping de LiveDot, ajeno a esta
   // prueba) y daría un falso positivo si se dejara puesto.
@@ -72,7 +74,7 @@ test("un pedido sin procesar se lee entero: lo dice su píldora, no una fila apa
     ofs: PEDIDOS[0].ofs.map((of) => ({ ...of, fichandoRol: null })),
   };
   const html = pintar([pedido]);
-  expect(html).toContain("Sin procesar");
+  expect(html).not.toContain("Sin procesar");
   expect(html).not.toContain("opacity-60");
 });
 

@@ -436,7 +436,10 @@ export function MaterialCelda({
                 ? "text-text-muted"
                 : r.paso === "reservado"
                   ? "font-semibold text-teal-700 dark:text-teal-300"
-                  : "text-emerald-700 dark:text-emerald-300"
+                  : // Asignado sin reservar, en gris como en el Historial
+                    // (30/11/2026): en verde era un verde más en la fila
+                    // (fase, autor, plazo) sin decir nada urgente.
+                    "text-text-muted"
           }`}
         >
           {r.paso === "parcial" ? (

@@ -434,11 +434,13 @@ export function avisaDeOFNueva(p: ConOFs & { reabiertoPor?: string[] }): boolean
 export function faseEnUnaPalabra(
   p: Pedido,
   { invitado = false, seccion }: { invitado?: boolean; seccion?: Seccion } = {},
-): { texto: string; color: string; tinta: string } {
+): { texto: string; color: string; tinta: string; clave: Fase } {
   const fase = faseDePedido(p);
+  // `clave`: la fase de verdad, para quien necesite saber a quién le toca
+  // (la fila de Pendientes colorea solo a esa persona) sin leer el texto.
   const color = (f: Fase) => {
     const meta = FASES.find((x) => x.id === f)!;
-    return { color: meta.color, tinta: meta.tinta };
+    return { color: meta.color, tinta: meta.tinta, clave: fase };
   };
   switch (fase) {
     case "sinEmpezar":

@@ -42,7 +42,17 @@ export function FilaDesplegable({
   detalle,
   tarjeta = false,
   fichando = null,
+  realce = false,
+  urgente = false,
 }: {
+  /** La fila de Pendientes, un escalón más clara que la página para que no se
+   *  confunda con ella (Iván, 30/11/2026: comité de legibilidad). Opt-in: las
+   *  demás listas no lo han pedido. */
+  realce?: boolean;
+  /** Urgente: filo rojo a la izquierda de la tarjeta. Sustituye a la rayita
+   *  de prioridad junto al código, que salía amarilla en todas las «Normal»
+   *  y parecía un aviso. Las demás prioridades no llevan nada. */
+  urgente?: boolean;
   /** Alguien está fichando este pedido, y en qué papel: la fila se tiñe del
    *  color del rol (verde planteando, violeta revisando) y lleva su raya a la
    *  izquierda. Con solo el puntito, el pedido que tienes entre manos no se
@@ -99,9 +109,11 @@ export function FilaDesplegable({
     <div
       className={
         tarjeta
-          ? abierta
-            ? "relative mb-1.5 overflow-hidden rounded-lg bloque-3d-hundido last:mb-0"
-            : "relative mb-1.5 overflow-hidden rounded-lg bloque-3d fila-levantada last:mb-0"
+          ? `${
+              abierta
+                ? "relative mb-1.5 overflow-hidden rounded-lg bloque-3d-hundido last:mb-0"
+                : "relative mb-1.5 overflow-hidden rounded-lg bloque-3d fila-levantada last:mb-0"
+            }${realce ? " fila-realce" : ""}${urgente && !abierta && !fichando ? " fila-urgente" : ""}`
           : "relative border-b border-border last:border-b-0"
       }
     >

@@ -2,7 +2,7 @@
 
 import { PedidoCodigo } from "./PedidoCodigo";
 
-import { useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import type { Operario, Pedido, ResumenMaterial } from "@/lib/types";
 import {
   estaFinalizado,
@@ -32,7 +32,10 @@ import {
 } from "@/lib/linea-tiempo";
 import { anchoTexto, useAncho } from "@/lib/medir-texto";
 import type { OrdenLista } from "@/lib/filtros";
-import { FamiliaTag } from "./FamiliaTag";
+import { FamiliaIcon, FamiliaTag } from "./FamiliaTag";
+import { familiaMeta } from "@/lib/familia";
+import type { Fase } from "@/lib/fases-tablero";
+import type { Rol } from "@/lib/types";
 import { LiveDot } from "./LiveBadge";
 import { BloqueLista } from "./BloqueLista";
 import { FilaDesplegable } from "./FilaDesplegable";
@@ -40,6 +43,8 @@ import { useAcordeon } from "./Acordeon";
 import { FilaOF } from "./FilaOF";
 import { negocioAparte } from "@/lib/negocio";
 import { ChipComprometida } from "./ChipComprometida";
+import { comprometidaVencida } from "@/lib/comprometida";
+import { useFechasOcultas } from "@/lib/recorrido-fechas";
 import { IconoAviso } from "./Iconos";
 
 // ─── Vista Lista ─────────────────────────────────────────────────────────────
@@ -110,8 +115,13 @@ import { IconoAviso } from "./Iconos";
  *  a cero, en una pantalla de 1024 px el reparto del sobrante le daba ~150 px:
  *  el nombre se partía en dos líneas, la familia bajaba a una tercera y cada
  *  fila medía el doble. */
+//
+// 30/11/2026 (comité de legibilidad, Iván): Material ya cabe desde 1.280 px,
+// el recorrido baja su suelo a 300 px. Hubo una columna «Plazo» con la
+// planificada y la comprometida; se quitó el mismo día porque repetía lo que
+// ya dice el recorrido, y la comprometida pasó a ser un punto de la línea.
 const COLUMNAS_LISTA =
-  "grid grid-cols-[32px_minmax(220px,28rem)_minmax(170px,15rem)_minmax(440px,1fr)] min-[1440px]:grid-cols-[32px_minmax(220px,28rem)_minmax(170px,15rem)_8.5rem_minmax(440px,1fr)] items-center gap-x-3";
+  "grid grid-cols-[32px_var(--col-ident,minmax(240px,26rem))_var(--col-quien,minmax(170px,14rem))_8.5rem_minmax(300px,1fr)] items-center gap-x-3";
 
 /** La columna de MATERIAL solo existe desde 1.440 px de ventana. Por debajo
  *  no cabe sin estrujar el cliente o el recorrido (ver arriba), y el dato
@@ -119,7 +129,7 @@ const COLUMNAS_LISTA =
  *  iba entero a la línea de tiempo, que en un monitor ancho medía 1.300 px
  *  para cuatro fechas; y el material es lo primero que se pregunta antes de
  *  ponerse con un pedido. */
-const SOLO_ANCHO = "hidden min-[1440px]:block";
+const SOLO_ANCHO = "flex";
 
 /** Sin la columna de material, a cualquier ancho: la consulta sin login, que
  *  no enseña material (ver `sinMaterial`). */
@@ -130,7 +140,7 @@ const COLUMNAS_COMPACTAS =
   "grid grid-cols-[28px_150px_minmax(0,24rem)_112px_minmax(150px,1fr)_92px] items-center gap-x-3";
 
 const COLUMNAS_SIN_MATERIAL =
-  "grid grid-cols-[32px_minmax(220px,28rem)_minmax(170px,15rem)_minmax(440px,1fr)] items-center gap-x-3";
+  "grid grid-cols-[32px_var(--col-ident,minmax(240px,26rem))_var(--col-quien,minmax(170px,14rem))_minmax(300px,1fr)] items-center gap-x-3";
 
 /** Hueco del chip "+128d" a la derecha de la línea. Se reserva SIEMPRE, salga o
  *  no el chip: si no, la línea de las filas que van tarde era más corta que la
@@ -140,7 +150,7 @@ const CHIP_TARDE_PX = 42;
 
 /** Ancho de reserva hasta que se mide la columna (primer pintado, servidor):
  *  el suelo de la columna menos el hueco del chip. */
-const RECORRIDO_RESERVA_PX = 440 - CHIP_TARDE_PX - 6;
+const RECORRIDO_RESERVA_PX = 300 - CHIP_TARDE_PX - 6;
 
 /** Aire entre dos fechas seguidas. */
 const HUECO_FECHAS_PX = 8;
@@ -150,21 +160,26 @@ const HUECO_FECHAS_PX = 8;
  *  y un globo con qué significa y qué quiere decir su color. Los nombres son los
  *  de la ficha del pedido. */
 function LeyendaRecorrido() {
+  // Las fechas se encienden y apagan pulsando su nombre, como las líneas de
+  // Métricas (Iván, 30/11/2026). Se queda guardado en el navegador.
+  const [ocultos, elegir] = useFechasOcultas();
   const punto = "inline-block size-2 shrink-0 rounded-full";
-  const items: { marca: ReactNode; nombre: string; fuerte?: boolean; ayuda: string }[] = [
+  const items: { clave?: HitoLinea["clave"]; marca: ReactNode; nombre: string; fuerte?: boolean; ayuda: string }[] = [
     {
+      clave: "creacion",
       marca: <span className={`${punto} bg-progress-pending`} />,
       nombre: "llegada",
-      ayuda: "Llegada\nCuándo entró el pedido en OT",
+      ayuda: "Llegada\nCuándo entró el pedido en OT: la creación de su primera OF",
     },
     {
+      clave: "planificacion",
       // Los colores de la escalada en el mismo punto: la planificada es la
       // única fecha que cambia de color según cómo va el pedido.
       marca: (
         <span
           className={punto}
           style={{
-            background: `conic-gradient(${TRAMO.holgado} 0 120deg, ${TRAMO.trabajo} 120deg 240deg, ${TRAMO.ajustado} 240deg)`,
+            background: `conic-gradient(${TRAMO.holgado} 0 90deg, ${TRAMO.trabajo} 90deg 180deg, ${TRAMO.ajustado} 180deg 270deg, ${TRAMO.fuera} 270deg)`,
           }}
         />
       ),
@@ -174,15 +189,25 @@ function LeyendaRecorrido() {
         "Planificada\nEl día en que debería estar planteado. Es la fecha de OT y la única con color:\nverde, a tiempo · naranja, pasada · rojo, se come el margen de Producción · morado, además la entrega ya pasó",
     },
     {
+      clave: "fabricacion",
       marca: <span className={`${punto} bg-progress-pending`} />,
       nombre: "fabricación",
       ayuda: "Fabricación\nFin de fabricación previsto en las OF",
     },
     {
+      clave: "solicitada",
       marca: <span className="inline-block size-[7px] shrink-0 rotate-45 bg-text" />,
       nombre: "solicitada",
       fuerte: true,
       ayuda: "Solicitada\nCuando el cliente lo quiere instalado: la meta del pedido. En morado si ya pasó",
+    },
+    {
+      clave: "comprometida",
+      marca: <span className="inline-block size-2 shrink-0 rounded-[2px] bg-sky-500" />,
+      nombre: "comprometida",
+      fuerte: true,
+      ayuda:
+        "Comprometida\nLa fecha que Producción ha comprometido con el cliente. Cuando la hay es la meta: manda sobre la solicitada, que pasa a gris.\nEn rojo si ya pasó sin pasarlo a Producción",
     },
     {
       marca: <span className="inline-block h-2.5 w-0.5 shrink-0 rounded-full bg-[var(--hoy)]" />,
@@ -201,14 +226,38 @@ function LeyendaRecorrido() {
         "Después de la solicitada\nLo que cae más allá de la entrega: con las fechas bien puestas no debería haber nada.\nSi una fecha no está en su sitio, lleva su nombre delante (Solic., Fab.…)",
     },
   ];
+  const fechas = items.filter((it) => it.clave);
+  const encendidas = fechas.filter((it) => !ocultos.has(it.clave!)).length;
   return (
     <span className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[10px] font-normal normal-case tracking-normal text-text-muted">
-      {items.map((it) => (
-        <span key={it.nombre} className="inline-flex cursor-help items-center gap-1" title={it.ayuda}>
-          {it.marca}
-          <span className={it.fuerte ? "font-semibold text-text" : undefined}>{it.nombre}</span>
-        </span>
-      ))}
+      {items.map((it) => {
+        if (!it.clave)
+          return (
+            <span key={it.nombre} className="inline-flex cursor-help items-center gap-1" title={it.ayuda}>
+              {it.marca}
+              <span className={it.fuerte ? "font-semibold text-text" : undefined}>{it.nombre}</span>
+            </span>
+          );
+        const visible = !ocultos.has(it.clave);
+        // La última encendida no se apaga: una línea sin fechas no dice nada.
+        const ultima = visible && encendidas === 1;
+        return (
+          <button
+            key={it.nombre}
+            type="button"
+            aria-pressed={visible}
+            disabled={ultima}
+            onClick={() => elegir(it.clave!, !visible)}
+            title={`${it.ayuda}\n\n${ultima ? "Es la única encendida" : visible ? "Pulsa para quitarla del recorrido" : "Pulsa para enseñarla en el recorrido"}`}
+            className={`inline-flex items-center gap-1 rounded px-0.5 transition-opacity hover:text-text disabled:cursor-default ${
+              visible ? "" : "opacity-40 line-through"
+            }`}
+          >
+            {it.marca}
+            <span className={it.fuerte && visible ? "font-semibold text-text" : undefined}>{it.nombre}</span>
+          </button>
+        );
+      })}
     </span>
   );
 }
@@ -248,7 +297,10 @@ function pasarClicAFila(e: MouseEvent<HTMLElement>) {
 function Recorrido({ pedido, hoy, terminado = false }: { pedido: Pedido; hoy: string; terminado?: boolean }) {
   const caja = useRef<HTMLDivElement>(null);
   const ancho = useAncho(caja) ?? RECORRIDO_RESERVA_PX;
-  const linea = lineaTiempo(pedido, hoy);
+  const [ocultos] = useFechasOcultas();
+  const linea = lineaTiempo(pedido, hoy, { conComprometida: true, ocultos });
+  const comprometidaPasada = comprometidaVencida(pedido, hoy);
+  const colorComprometida = comprometidaPasada ? "var(--color-red-500)" : "var(--color-sky-500)";
   const { hitos, hoyPct, hoyFuera, diasParaEntrega } = linea;
   // Dónde cae hoy en la escalada, y de qué color va. Lo decide
   // `urgenciaRecorrido`, que es lo mismo que usa la línea del detalle: cuando
@@ -258,6 +310,11 @@ function Recorrido({ pedido, hoy, terminado = false }: { pedido: Pedido; hoy: st
   const { actual, color, sinPlanificar, diasTarde, vencido, enPlazo } = u;
   const corte = pctSolicitada(hitos);
   const raros = fueraDeOrden(hitos);
+  // Con comprometida en la línea, ella es la meta (Iván, 30/11/2026: «es más
+  // importante incluso que la solicitada»): negrita, la línea continua acaba
+  // en ella, y la solicitada pasa a gris.
+  const hayComprometida = hitos.some((h) => h.clave === "comprometida");
+  const colorSolic = hayComprometida ? "var(--text-muted)" : (u.colorSolicitada ?? "var(--text)");
   // Con el año cuando el recorrido cruza de un año a otro.
   //
   // Sin él, un pedido creado el 02/12/2024 y planificado el 16/06/2027 pintaba
@@ -266,16 +323,28 @@ function Recorrido({ pedido, hoy, terminado = false }: { pedido: Pedido; hoy: st
   // todos trabajo interno con fechas disparatadas en RPS (planificaciones de
   // 2028 y 2029). El año no se pone siempre porque en los normales gasta sitio
   // para decir lo que ya se sabe.
-  const aniosDistintos = new Set(hitos.map((h) => h.iso.slice(0, 4))).size > 1;
+  //
+  // 30/11/2026: el año solo en la fecha que NO es de este año. Con el año en
+  // todas, «26/11/26 · 27/11/26» se apiñaban para decir lo que ya se sabe.
+  const anioHoy = hoy.slice(0, 4);
   const fmtHito = (iso: string) =>
-    `${iso.slice(8)}/${iso.slice(5, 7)}${aniosDistintos ? `/${iso.slice(2, 4)}` : ""}`;
+    `${iso.slice(8)}/${iso.slice(5, 7)}${iso.slice(0, 4) !== anioHoy ? `/${iso.slice(2, 4)}` : ""}`;
 
   const fechas = agruparMismoDia(hitos).map((g) => {
     const h = g.hitos[0];
-    const prefijo = raros.has(h.clave) && !h.referencia ? `${ETIQUETA_CORTA[h.clave]} ` : "";
-    const fuerte = h.referencia || h.clave === "solicitada";
+    // También la planificada lleva su nombre cuando cae fuera de su sitio
+    // (30/11/2026): si va después de la solicitada, en el extremo derecho
+    // decía «27/11» a secas justo donde el ojo espera la entrega.
+    // La comprometida lleva siempre su nombre: no tiene sitio fijo en la línea
+    // (puede caer antes o después de la solicitada) y sin él se confundiría.
+    // Si la comprometida cae el mismo día que otra fecha, se dice también.
+    const conComp = h.clave !== "comprometida" && g.hitos.some((x) => x.clave === "comprometida");
+    const prefijo =
+      (raros.has(h.clave) || h.clave === "comprometida" || conComp ? `${ETIQUETA_CORTA[h.clave]} ` : "") +
+      (conComp ? `${ETIQUETA_CORTA.comprometida} ` : "");
+    const fuerte = h.referencia || h.clave === (hayComprometida ? "comprometida" : "solicitada");
     const texto = prefijo + fmtHito(g.iso);
-    return { g, h, prefijo, fuerte, x: (g.pct / 100) * ancho, w: anchoTexto(texto, { peso: fuerte ? 700 : 400 }) };
+    return { g, h, prefijo, fuerte, x: (g.pct / 100) * ancho, w: anchoTexto(texto, { px: 11, peso: fuerte ? 700 : 400 }) };
   });
   const izq = repartirEtiquetasPx(fechas, ancho, HUECO_FECHAS_PX);
   // Lo que dice cada punto al pasar el ratón (ver `ayudaHitos`).
@@ -284,6 +353,10 @@ function Recorrido({ pedido, hoy, terminado = false }: { pedido: Pedido; hoy: st
   // La raya de hoy se tiñe de morado solo cuando OT TAMBIÉN va tarde; con la
   // entrega vencida y la planificada por llegar manda el plazo de OT.
   const otYEntregaTarde = vencido && !enPlazo;
+  // Hoy fuera del recorrido (30/11/2026): la raya iba clavada encima del
+  // primer o el último punto y lo tapaba. Se pinta unos píxeles por fuera.
+  const posHoy =
+    hoyFuera && hoyPct >= 100 ? "calc(100% + 6px)" : hoyFuera && hoyPct <= 0 ? "-6px" : `${hoyPct}%`;
 
   const trazo = (desde: number, hasta: number, fondo: string, clase: string) => {
     const { continuo, discontinuo } = partirEnSolicitada(desde, hasta, corte);
@@ -327,12 +400,14 @@ function Recorrido({ pedido, hoy, terminado = false }: { pedido: Pedido; hoy: st
               : h.referencia
                 ? color
                 : h.clave === "solicitada"
-                  ? (u.colorSolicitada ?? "var(--text)")
-                  : undefined;
+                  ? colorSolic
+                  : h.clave === "comprometida"
+                    ? colorComprometida
+                    : undefined;
             return (
               <span
                 key={g.iso}
-                className={`pointer-events-auto absolute top-0 cursor-pointer whitespace-nowrap text-[10px] leading-none ${
+                className={`pointer-events-auto absolute top-0 cursor-pointer whitespace-nowrap text-[11px] leading-none ${
                   fuerte ? "font-bold" : "text-text-muted"
                 }`}
                 style={{ left: `${izq[i]}px`, color: colorFecha }}
@@ -354,14 +429,24 @@ function Recorrido({ pedido, hoy, terminado = false }: { pedido: Pedido; hoy: st
               tramo un día concreto y verlo saltar ES el dato. */}
           {trazo(0, 100, "var(--border-strong)", "")}
           {actual && u.colorTramo && trazo(actual.desde, actual.hasta, u.colorTramo, "")}
-          {hitos.map((h) =>
-            h.clave === "solicitada" ? (
+          {/* La comprometida, debajo de las demás: si coincide con otra fecha
+              no la tapa (el rótulo ya dice que son las dos). */}
+          {[...hitos].sort((a, b) => Number(b.clave === "comprometida") - Number(a.clave === "comprometida")).map((h) =>
+            h.clave === "comprometida" ? (
+              // Cuadrado azul (rojo si ya pasó sin pasarlo a Producción): el
+              // mismo color que su chip de siempre.
+              <span
+                key={h.clave}
+                className="absolute top-0 size-2 -translate-x-1/2 rounded-[2px] ring-[1.5px] ring-surface"
+                style={{ left: `${h.pct}%`, background: terminado ? "var(--progress-pending)" : colorComprometida }}
+              />
+            ) : h.clave === "solicitada" ? (
               <span
                 key={h.clave}
                 className="absolute top-0 size-2 -translate-x-1/2 rotate-45 ring-[1.5px] ring-surface"
                 style={{
                   left: `${h.pct}%`,
-                  background: terminado ? "var(--progress-pending)" : (u.colorSolicitada ?? "var(--text)"),
+                  background: terminado ? "var(--progress-pending)" : colorSolic,
                 }}
               />
             ) : (
@@ -377,7 +462,7 @@ function Recorrido({ pedido, hoy, terminado = false }: { pedido: Pedido; hoy: st
           <span
             className="absolute -top-0.5 h-3 w-0.5 -translate-x-1/2 rounded-full ring-[1.5px] ring-surface"
             style={{
-              left: `${hoyPct}%`,
+              left: posHoy,
               background: otYEntregaTarde ? TRAMO.fuera : "var(--hoy)",
               opacity: hoyFuera && !otYEntregaTarde ? 0.5 : 1,
             }}
@@ -402,19 +487,21 @@ function Recorrido({ pedido, hoy, terminado = false }: { pedido: Pedido; hoy: st
           <span
             aria-hidden
             className="pointer-events-auto absolute -top-1 h-4 w-1.5 -translate-x-1/2 cursor-pointer"
-            style={{ left: `${hoyPct}%` }}
+            style={{ left: posHoy }}
             title={ayudaHoy(hoy, u, diasParaEntrega)}
             onClick={pasarClicAFila}
           />
         </div>
       </div>
 
+
       {/* Cuánto se ha pasado OT de SU fecha. El número no cabe en la línea, así
           que se dice aparte, en un hueco que se reserva siempre. Morado cuando
           además la entrega al cliente ya pasó. Sin fecha de planteo no hay
-          retraso que anunciar. */}
+          retraso que anunciar, y en un pedido terminado tampoco (30/11/2026:
+          salía en gris). */}
       <div className="flex shrink-0 justify-end" style={{ width: CHIP_TARDE_PX }}>
-        {diasTarde > 0 && !sinPlanificar && (
+        {diasTarde > 0 && !sinPlanificar && !terminado && (
           <span
             className="pointer-events-auto cursor-pointer rounded px-1 py-px text-[10px] font-bold leading-none"
             onClick={pasarClicAFila}
@@ -433,6 +520,40 @@ function Recorrido({ pedido, hoy, terminado = false }: { pedido: Pedido; hoy: st
       </div>
     </div>
   );
+}
+
+/** Ancho que pide una línea de una celda: lo que miden sus piezas enteras
+ *  (un texto recortado con «…» cuenta entero, `scrollWidth`) más los huecos. */
+function anchoNatural(linea: HTMLElement): number {
+  const hijos = [...linea.children] as HTMLElement[];
+  if (!hijos.length) return 0;
+  const hueco = parseFloat(getComputedStyle(linea).columnGap) || 0;
+  return hijos.reduce((suma, h) => suma + h.scrollWidth, 0) + hueco * (hijos.length - 1);
+}
+
+/** Suelo y tope de cada columna ajustable, en px. Por debajo del suelo la
+ *  fila se apretaría; por encima del tope, un nombre larguísimo se recorta. */
+const COLUMNAS_AJUSTABLES: Record<string, [number, number]> = {
+  ident: [240, 480],
+  quien: [150, 256],
+};
+
+/** Las columnas de identidad y «Quién» miden lo que pide su fila más larga.
+ *  Cada fila es su propia rejilla, así que el ancho común viaja en variables
+ *  CSS (`--col-ident`, `--col-quien`) del contenedor. */
+function ajustarColumnas(contenedor: HTMLElement) {
+  for (const [col, [suelo, tope]] of Object.entries(COLUMNAS_AJUSTABLES)) {
+    let max = 0;
+    contenedor.querySelectorAll<HTMLElement>(`[data-col="${col}"] [data-linea]`).forEach((l) => {
+      max = Math.max(max, anchoNatural(l));
+    });
+    const nombre = `--col-${col}`;
+    const valor = max > 0 ? `${Math.ceil(Math.min(tope, Math.max(suelo, max)))}px` : "";
+    if (contenedor.style.getPropertyValue(nombre) !== valor) {
+      if (valor) contenedor.style.setProperty(nombre, valor);
+      else contenedor.style.removeProperty(nombre);
+    }
+  }
 }
 
 // ─── Orden ───────────────────────────────────────────────────────────────────
@@ -547,7 +668,7 @@ export function ListaView({
   conNombres?: boolean;
   /** La fase del pedido en una palabra, junto al código (la consulta «En
    *  curso»). Con ella, el «Listo para Producción» del final sobra: ya lo dice. */
-  fase?: (p: Pedido) => { texto: string; color: string; tinta: string } | null;
+  fase?: (p: Pedido) => FaseFila | null;
   /** Sin la columna de material (la consulta sin login no lo enseña). */
   sinMaterial?: boolean;
   /** SIN ordenar: el orden lo pone esta vista, ver "Orden por cabecera". */
@@ -568,6 +689,14 @@ export function ListaView({
   const columnas = compacta ? COLUMNAS_COMPACTAS : sinMaterial ? COLUMNAS_SIN_MATERIAL : COLUMNAS_LISTA;
   const columnaMaterial = sinMaterial ? "hidden" : SOLO_ANCHO;
   const { abierto, alternar } = useAcordeon();
+  const contenedor = useRef<HTMLDivElement>(null);
+  // Las columnas se juntan hasta lo que pide la fila más larga (Iván,
+  // 30/11/2026): sin ajuste, un pedido corto dejaba un hueco entre el
+  // cliente y «Quién». Sin dependencias a propósito: se mide tras cada
+  // pintado, y solo se escribe si cambia (ver `ajustarColumnas`).
+  useLayoutEffect(() => {
+    if (contenedor.current && !compacta) ajustarColumnas(contenedor.current);
+  });
 
   const nombrePorId = useMemo(() => {
     const m = new Map(operarios.map((o) => [o.id, o.nombre]));
@@ -592,9 +721,9 @@ export function ListaView({
     <>
       <span />
       <span>Pedido · cliente</span>
-      <span>{fase ? "Quién" : "Quién · estado"}</span>
-      <span className={columnaMaterial}>Material</span>
-      <span>
+      <span className="pl-3">{fase ? "Quién" : "Quién · estado"}</span>
+      <span className={`pl-3 ${columnaMaterial}`}>Material</span>
+      <span className="pl-3">
         <span className="block">Recorrido</span>
         <LeyendaRecorrido />
       </span>
@@ -619,18 +748,18 @@ export function ListaView({
   }
 
   return (
-    <div className="overflow-x-auto">
+    <div ref={contenedor} className="overflow-x-auto">
       <BloqueLista columnas={columnas} cabecera={sinCabecera ? undefined : cabecera} rotulo={rotulo} desbordaHorizontal sinCaja>
         {ordenados.map((p) => {
           // Terminado = la planificación vencida ya no es un problema
           // pendiente. Misma regla que `estaAtrasado`, que también los excluye.
           const hecho = estaFinalizado(p);
-          const pendienteProc = p.situacion === "pendiente";
           const fichando = p.ofs.find((o) => o.fichandoRol)?.fichandoRol ?? null;
           // Una sola vez por fila: la columna de estado pinta los tramos y la
           // celda de identidad pinta "Listo para Producción" cuando toca (ver
           // el comentario junto a ese texto, más abajo).
           const { tramos, listoParaPasar } = estadoDePedido(p, nombrePorId);
+          const faseFila = compacta ? null : (fase?.(p) ?? null);
           return (
             <FilaDesplegable
               key={p.id}
@@ -640,6 +769,8 @@ export function ListaView({
               etiqueta={p.codigo}
               idDetalle={`detalle-${p.id}`}
               tarjeta
+              realce
+              urgente={p.prioridad === 3}
               fichando={fichando}
               celdas={compacta ? (
                 <CeldasCompactas p={p} hoy={hoy} tramos={tramos} fase={fase?.(p) ?? null} onOpen={onOpen} />
@@ -647,79 +778,82 @@ export function ListaView({
                 <>
                   {/* ─── La celda de identidad ───────────────────────────
                       Arriba QUÉ pedido es y de qué va; abajo, de quién es. */}
-                  <div className="pointer-events-none min-w-0 space-y-1">
-                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                      <span
-                        className="h-3.5 w-1 shrink-0 rounded-full"
-                        style={{ background: PRIORIDAD[p.prioridad].color, color: PRIORIDAD[p.prioridad].tinta }}
-                        title={`Prioridad ${PRIORIDAD[p.prioridad].label}`}
-                      />
+                  <div data-col="ident" className="pointer-events-none min-w-0 space-y-1">
+                    {/* Huecos FIJOS (30/11/2026): código, fase, nº de OF y
+                        familias caen en la misma columna en todas las filas.
+                        Con la fase de ancho variable, lo de detrás bailaba. */}
+                    <div data-linea="" className="flex min-w-0 items-center gap-x-2">
                       {/* El código SÍ se pulsa: sale del `pointer-events-none`. */}
-                      <span className="pointer-events-auto">
+                      <span className="pointer-events-auto shrink-0">
                         {onOpen ? (
                           <PedidoCodigo codigo={p.codigo} onAbrir={() => onOpen(p)} />
                         ) : (
                           <span className="font-mono text-sm font-semibold text-text">{p.codigo}</span>
                         )}
                       </span>
-                      {fase && (() => { const f = fase(p); return f ? <ChipFase {...f} /> : null; })()}
+                      {faseFila && (
+                        <span className="flex w-[7.5rem] shrink-0">
+                          <ChipFase {...faseFila} />
+                        </span>
+                      )}
                       <span
-                        className="shrink-0 text-[11px] font-medium text-text-muted"
+                        className={`w-9 shrink-0 text-right text-[11px] tabular-nums ${
+                          p.ofs.length > 1 ? "font-semibold text-text" : "text-text-muted"
+                        }`}
                         title={`${p.ofs.length} orden${p.ofs.length === 1 ? "" : "es"} de fabricación`}
                       >
-                        · {p.ofs.length} OF
+                        {p.ofs.length} OF
                       </span>
-                      {familiasDe(p).map((f) => (
-                        <FamiliaTag key={f} familia={f} />
-                      ))}
-                      {/* SUBIÓ desde la columna de estado (ver el comentario que
-                          llevaba allí, y por qué cambia aquí, en `EtiquetaListo`
-                          más abajo). Va AL FINAL de la línea, después de las
-                          familias: es la última pieza que se lee ("de qué es, y
-                          ya está listo"), y así nunca se interpone entre el
-                          código y ellas cuando el ancho aprieta — con
-                          `flex-wrap` lo que no cabe baja de línea, no tapa. */}
+                      {/* Las familias en icono, con su nombre al pasar el
+                          ratón, como en el tablero: las pastillas con texto
+                          eran otra fila de manchas de color. */}
+                      <span className="flex min-w-0 items-center gap-1.5">
+                        {familiasDe(p).map((f) => (
+                          <span key={f} title={familiaMeta(f).label} className="pointer-events-auto flex">
+                            <FamiliaIcon familia={f} className="size-4" />
+                          </span>
+                        ))}
+                      </span>
+                      {/* Sin fase (otras listas): «Listo para Producción» al
+                          final de la línea, como siempre (ver `EtiquetaListo`). */}
                       {listoParaPasar && !fase && <EtiquetaListo />}
                     </div>
-                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] leading-4 text-text-muted">
+                    {/* El cliente es lo que se busca con los ojos: a 13 px y
+                        en una línea. La obra, detrás y apagada. */}
+                    <div data-linea="" className="flex min-w-0 items-center gap-x-2 leading-5">
                       <span
-                        className="min-w-0 text-text"
+                        className="min-w-0 truncate text-[13px] font-medium text-text"
                         title={p.negocio ? `Cliente ${p.cliente} · Negocio ${p.negocio}` : `Cliente ${p.cliente}`}
                       >
                         {p.cliente}
                         {negocioAparte(p.cliente, p.negocio) && (
-                          <span className="text-text-muted"> · {negocioAparte(p.cliente, p.negocio)}</span>
+                          <span className="text-xs font-normal text-text-muted"> · {negocioAparte(p.cliente, p.negocio)}</span>
                         )}
                       </span>
-                      <ChipComprometida pedido={p} className="shrink-0" />
                       {p.interno && (
                         <span
-                          className="rounded bg-surface-2 px-1.5 py-0.5 text-[10px] font-bold uppercase text-text-muted ring-1 ring-border"
+                          className="shrink-0 rounded bg-surface-2 px-1.5 py-0.5 text-[10px] font-bold uppercase text-text-muted ring-1 ring-border"
                           title="Proyecto interno: sin pedido de venta"
                         >
                           Interno
                         </span>
                       )}
-                      {pendienteProc && (
-                        <span
-                          className="rounded bg-surface-2 px-1.5 py-0.5 text-[10px] font-bold uppercase text-text-muted ring-1 ring-border"
-                          title="Producción todavía no lo ha pasado a Oficina Técnica"
-                        >
-                          Sin procesar
-                        </span>
-                      )}
                     </div>
                   </div>
-                  <div className="pointer-events-none min-w-0">
-                    {fase ? <Quien tramos={tramos} /> : <Estado tramos={tramos} />}
+                  <div className="pointer-events-none flex min-w-0 flex-col justify-center self-stretch border-l border-border pl-3">
+                    {fase ? <Quien tramos={tramos} turno={turnoDe(faseFila)} /> : <Estado tramos={tramos} />}
                   </div>
-                  <div className={`pointer-events-none min-w-0 ${columnaMaterial}`}>
+                  <div className={`pointer-events-none flex min-w-0 flex-col justify-center self-stretch border-l border-border pl-3 ${columnaMaterial}`}>
                     <MaterialCelda ofs={p.ofs} hoy={hoy} onClick={pasarClicAFila} />
                   </div>
+                  {/* Las columnas de la derecha llevan una raya fina a su
+                      izquierda (Iván, 30/11/2026): sin ella, el tiempo de
+                      «Quién», el material y el plazo se leían como un solo
+                      bloque. Del color del contorno de la tarjeta. */}
                   {/* Terminado: la urgencia pierde color y solo se atenúa el
                       dibujo. Las fechas históricas siguen siendo datos que
                       hay que poder leer. */}
-                  <div className={`pointer-events-none min-w-0 ${hecho ? "grayscale" : ""}`}>
+                  <div className={`pointer-events-none flex min-w-0 flex-col justify-center self-stretch border-l border-border pl-3 ${hecho ? "grayscale" : ""}`}>
                     <Recorrido pedido={p} hoy={hoy} terminado={hecho} />
                   </div>
                 </>
@@ -1022,22 +1156,46 @@ function TiempoTramo({ t }: { t: TramoEstado }) {
  *  sin la palabra de estado, que repetía la fase (Iván, 13/10/2026). El nombre
  *  en el color de su rol; el verbo, en el `title` por si se quiere el detalle.
  *  Sin nadie: un guion para el autor, y «sin revisor» si ya toca revisar. */
-function Quien({ tramos }: { tramos: TramoEstado[] }) {
+function Quien({ tramos, turno }: { tramos: TramoEstado[]; turno?: Rol | null }) {
   return (
-    <span className="flex min-w-0 flex-col gap-0.5 text-[11px] leading-4">
-      {tramos.map((t, i) => (
-        <span key={i} title={[t.verbo, t.detalle].filter(Boolean).join(" · ")} className="flex flex-wrap items-baseline gap-x-1.5">
-          {t.quien.length > 0 ? (
-            <span className={`min-w-0 font-semibold ${t.hecho ? "text-text-muted" : ROL[t.rol].texto}`}>{t.quien.join(", ")}</span>
-          ) : (
-            <span className="text-text-muted">{t.rol === "revisar" ? "sin revisor" : "—"}</span>
-          )}
-          <TiempoTramo t={t} />
-        </span>
-      ))}
+    <span data-col="quien" className="flex min-w-0 flex-col gap-0.5 text-xs leading-4">
+      {tramos.map((t, i) => {
+        // En color solo quien tiene la pelota (30/11/2026): con el autor en
+        // verde en todas las filas —también cuando ya le tocaba al revisor o
+        // el pedido estaba listo—, el verde dejaba de decir nada.
+        // `turno` undefined = sin fase conocida: como antes.
+        const leToca = !t.hecho && (turno === undefined || turno === t.rol);
+        return (
+          <span key={i} data-linea="" title={[t.verbo, t.detalle].filter(Boolean).join(" · ")} className="flex min-w-0 items-baseline gap-x-1.5">
+            {t.quien.length > 0 ? (
+              <span className={`min-w-0 truncate ${leToca ? `font-semibold ${ROL[t.rol].texto}` : "font-medium text-text-muted"}`}>
+                {t.quien.join(", ")}
+              </span>
+            ) : (
+              <span className="text-text-muted">{t.rol === "revisar" ? "sin revisor" : "—"}</span>
+            )}
+            {/* El tiempo a la derecha, en columna: se compara de un vistazo. */}
+            <span className="ml-auto flex shrink-0 items-baseline gap-1">
+              <TiempoTramo t={t} />
+            </span>
+          </span>
+        );
+      })}
     </span>
   );
 }
+
+/** A quién le toca mover, según la fase: plantear (o corregir) es del autor;
+ *  esperar revisión, del revisor; listo o detenido, de nadie. */
+function turnoDe(f: FaseFila | null): Rol | null | undefined {
+  if (!f?.clave) return undefined;
+  if (f.clave === "esperandoRevision") return "revisar";
+  if (f.clave === "listoParaPasar" || f.clave === "parado") return null;
+  return "plantear";
+}
+
+/** La fase de una fila tal como llega de `faseEnUnaPalabra`. */
+type FaseFila = { texto: string; color: string; tinta: string; clave?: Fase };
 
 /** "Listo para Producción": todas las OF que cuentan están aprobadas y solo
  *  falta la acción de pasarlo. Antes vivía al final de la columna de estado, y
@@ -1094,14 +1252,14 @@ function ComentarioComercial({ texto }: { texto: string }) {
 
 /** La fase en una palabra, con su color de siempre (el de las columnas del
  *  panel) sobre fondo suave. */
-function ChipFase({ texto, color, tinta }: { texto: string; color: string; tinta: string }) {
+function ChipFase({ texto, color }: { texto: string; color: string; tinta?: string }) {
+  // Píldora neutra con el punto de color, como la de la ficha de la OF y
+  // Rectificados (30/11/2026): con el fondo tintado competía con las familias
+  // y con el resto de colores de la fila.
   return (
-    <span
-      className="inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-px text-[10px] font-semibold"
-      style={{ color: tinta, background: `color-mix(in srgb, ${color} 14%, transparent)` }}
-    >
-      <span aria-hidden="true" className="size-1.5 rounded-full" style={{ background: color }} />
-      {texto}
+    <span className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-full bg-[var(--hero-relleno)] px-2 py-0.5 text-[10px] font-semibold leading-3 text-text ring-1 ring-border">
+      <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full" style={{ background: color }} />
+      <span className="truncate">{texto}</span>
     </span>
   );
 }

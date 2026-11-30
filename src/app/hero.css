@@ -125,6 +125,35 @@ html[data-estilo="hero"]:root .fila-sombra.con-prioridad {
 html[data-estilo="hero"].dark:root .fila-sombra.con-prioridad {
   box-shadow: inset 3px 0 0 var(--borde-prioridad), 0 0 0 1px var(--border);
 }
+/* Las filas de Pendientes (Iván, 30/11/2026, comité de legibilidad): se
+   confundían con la página (#202024 sobre #161618). Como las de los paneles
+   (.fila-sombra): un escalón más claras y con contorno. --fila va con ellas
+   para que la cabecera abierta y la onda del fichaje (::after) pinten el
+   mismo tono. Algo más de aire entre una y otra. */
+html[data-estilo="hero"]:root .fila-realce.bloque-3d.fila-levantada {
+  box-shadow: 0 0 0 1px var(--border), 0 1px 2px rgba(0,0,0,.05);
+}
+html[data-estilo="hero"].dark:root .fila-realce {
+  --fila: var(--surface-2);
+}
+html[data-estilo="hero"].dark:root .fila-realce.bloque-3d.fila-levantada {
+  background-color: var(--surface-2);
+  box-shadow: 0 0 0 1px var(--border);
+}
+html[data-estilo="hero"].dark:root .fila-realce.fila-levantada > [data-fila-cabecera]:hover {
+  background-color: var(--hero-relleno);
+}
+html[data-estilo="hero"]:root .fila-realce:not(:last-child) {
+  margin-bottom: 0.5rem;
+}
+/* Urgente: el filo rojo de los paneles, por dentro del contorno. Las demás
+   prioridades no llevan nada (Iván: «sin borde o algo muy suave»). */
+html[data-estilo="hero"]:root .fila-urgente.bloque-3d.fila-levantada {
+  box-shadow: inset 3px 0 0 var(--color-red-600), 0 0 0 1px var(--border), 0 1px 2px rgba(0,0,0,.05);
+}
+html[data-estilo="hero"].dark:root .fila-urgente.bloque-3d.fila-levantada {
+  box-shadow: inset 3px 0 0 var(--color-red-600), 0 0 0 1px var(--border);
+}
 html[data-estilo="hero"]:root .recuadro {
   background: var(--bg);
   box-shadow: none;
