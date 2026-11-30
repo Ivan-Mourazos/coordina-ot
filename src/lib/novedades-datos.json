@@ -1,7 +1,7 @@
 [
   {
     "id": "2026-11-30",
-    "hasta": "97bc92c",
+    "hasta": "37a0730",
     "cambios": [
       {
         "tipo": "nuevo",
@@ -22,6 +22,24 @@
         "apartado": "ot",
         "detalle": "Pasa el ratón por encima para ver qué materiales son y qué falta de cada OF.",
         "tanda": 1
+      },
+      {
+        "tipo": "mejor",
+        "titulo": "En el Historial, cada OF sale una vez con lo que hizo cada centro",
+        "apartado": "ot",
+        "tanda": 4
+      },
+      {
+        "tipo": "mejor",
+        "titulo": "En el Historial, cada OF sale una vez con lo que hizo cada centro",
+        "apartado": "diseno",
+        "tanda": 4
+      },
+      {
+        "tipo": "mejor",
+        "titulo": "En el Historial, cada OF sale una vez con lo que hizo cada centro",
+        "apartado": "impresion",
+        "tanda": 4
       }
     ]
   },
