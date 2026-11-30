@@ -13,11 +13,14 @@ import { flushSync } from "react-dom";
 //
 // Fuera quedan los Sí/No de un formulario (`form`) y cualquier tira marcada con
 // `data-sin-transicion`: ahí se elige un valor, no se cambia de pantalla.
+// Y todo lo que vive en un <dialog>: la foto es de la página entera y el modal,
+// en la capa superior, parpadea y se transparenta mientras dura (Iván,
+// 30/11/2026, pestañas «Qué se mira / Por qué vuelve» de la guía de revisión).
 
 // Además de las tiras, cualquier botón marcado con `data-cambio-fluido`: los que
 // cambian de vista sin ser pestañas (Planteamientos e29d33e, 27/10/2026).
 const PESTANA =
-  ':is(:is(.tira-3d, [role="tablist"]):not(form *, [data-sin-transicion]) > button, button[data-cambio-fluido])' +
+  ':is(:is(.tira-3d, [role="tablist"]):not(form *, dialog *, [data-sin-transicion]) > button, button[data-cambio-fluido]:not(dialog *))' +
   ':not(.pestana-activa, .glass-chip-activo, .is-active, [aria-selected="true"], [aria-pressed="true"], [aria-current="true"], [data-sin-transicion], :disabled)';
 
 let repitiendo = false;
