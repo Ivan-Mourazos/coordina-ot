@@ -19,7 +19,7 @@ import { NoConformidadesPedido } from "./NoConformidadesPedido";
 import { HojaAlmacenPedido } from "./HojaAlmacenPedido";
 import { PlanteamientoPedido } from "./PlanteamientoPedido";
 import { ParteEscaneado } from "./ParteEscaneado";
-import { OFsDeLaFicha } from "./HistorialCentros";
+import { OFsEnTarjetas } from "./HistorialCentros";
 import { AtajosPedido } from "./AtajosPedido";
 import { botonPlantearHistorial } from "@/lib/herramientas";
 import { SECCION_POR_DEFECTO, SECCIONES, type SeccionId } from "@/lib/secciones";
@@ -326,14 +326,14 @@ export function HistorialDrawer({
 
 
 
-              {/* El desglose por centro, OF y tarea es el de Pendientes.
-                  La ficha añade el material sin repetir las tareas. */}
+              {/* Una tarjeta por OF con lo que hizo cada centro, como en la
+                  lista: ver `OFsEnTarjetas`. */}
               <section className="mb-4" aria-label="Órdenes de fabricación">
                 <h3 data-bloque="ofs" className={`cabecera-bloque mb-1.5 flex items-center gap-2 ${TITULO_BLOQUE}`}>
                   <AcentoBloque tipo="ofs" />
                   Órdenes de fabricación ({new Set(detalle.ofs.map((o) => o.codigo)).size})
                 </h3>
-                <OFsDeLaFicha
+                <OFsEnTarjetas
                   key={`${pedido}:${seccion}`}
                   ofs={detalle.ofs}
                   seccion={seccion}

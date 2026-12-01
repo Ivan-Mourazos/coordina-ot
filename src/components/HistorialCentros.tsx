@@ -1,12 +1,13 @@
 "use client";
 
 import type { HistorialOF, MaterialOF, PersonaConRol, ReservaVista, ReservasPedido } from "@/lib/historial";
-import { fmtCantidad, personasConRol, personasDeOF, repartirMateriales, repartoDe, tiempoDePersona, type MaterialGastadoOF } from "@/lib/historial";
-import { ROL } from "@/lib/estado";
-import { fmtDiaMesAno } from "@/lib/fechas";
+import { fmtCantidad, personasConRol, personasDeOF, porMinutos, repartirMateriales, repartoDe, tiempoDePersona, type MaterialGastadoOF } from "@/lib/historial";
+import { fmtMin, ROL } from "@/lib/estado";
+import { fmtDiaMesAno, fmtFechaLarga, rangoDias } from "@/lib/fechas";
 import type { SeccionId } from "@/lib/secciones";
 import { TareasPorCentro } from "./HistorialTareas";
-import { rangoCentro } from "@/lib/historial-centros";
+import { CENTRO_CORTO, CENTRO_TONO, NOMBRE_CENTRO, agruparCentros, agruparPorOF, rangoCentro, type OFConCentros } from "@/lib/historial-centros";
+import { Pista } from "./Pista";
 import { DetalleVenta } from "./DetalleVenta";
 import {
   BOTON_DETALLE,
@@ -73,40 +74,14 @@ export function OFsDeLaFicha({
         return venta ? <DetalleVenta texto={venta} enFila /> : null;
       }}
       extraOF={(of) => {
-        const reparto = repartoDe([of]);
-        const enTareas = new Set((of.tareas ?? []).flatMap((t) => t.personas.map((p) => p.nombre)));
-        const conTiempo = personasConRol(personasDeOF(of), reparto.autores, reparto.revisores, reparto.consta, reparto.registrados);
-        const deducidos: PersonaConRol[] = !reparto.consta && of.rolDeducido
-          ? [...of.rolDeducido.quienPlanteo, ...of.rolDeducido.quienReviso]
-            .filter((nombre) => !conTiempo.some((p) => p.nombre === nombre))
-            .map((nombre) => ({ nombre, min: 0 }))
-          : [];
-        const personas = [...conTiempo, ...deducidos]
-          .filter((p) => !enTareas.has(p.nombre));
         const delCodigo = porCodigo.get(of.codigo)!;
         const primera = delCodigo[0] === of;
         const entradas = primera ? delCodigo : [];
         const conMaterial = entradas.find((entrada) => entrada.materiales?.length || entrada.notasProduccion) ?? of;
-        if (!personas.length && (!primera || sinMaterial)) return null;
+        if (!personasSueltas(of).length && (!primera || sinMaterial)) return null;
         return (
           <>
-            {personas.length > 0 && (
-              <p className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-text-muted">
-                {personas.map((p) => {
-                  const rol = p.rol;
-                  const deducido = !reparto.consta
-                    ? of.rolDeducido?.quienPlanteo.includes(p.nombre) ? "Autor" : of.rolDeducido?.quienReviso.includes(p.nombre) ? "Revisor" : null
-                    : null;
-                  return (
-                    <span key={p.nombre}>
-                      {rol && <span className={ROL[rol].texto}>{rol === "plantear" ? "Autor" : "Revisor"} </span>}
-                      {deducido && <span title="Deducido de las horas de RPS" className="rounded bg-text-muted/15 px-1 text-[9px] font-bold uppercase text-text-muted ring-1 ring-border-strong">{deducido}</span>}
-                      {" "}{p.nombre} {deducido && p.min === 0 ? "<1m" : tiempoDePersona(p)}
-                    </span>
-                  );
-                })}
-              </p>
-            )}
+            <PersonasSueltas of={of} />
             {/* Los botones del material: asignado, reservado, compras, gastado. La
                 descripción de venta va arriba, en la línea de la OF
                 (`cabeceraOF`). */}
@@ -127,6 +102,382 @@ export function OFsDeLaFicha({
         );
       }}
     />
+  );
+}
+
+/** Quien echó tiempo a la OF sin figurar en ninguna de sus tareas (minutos sin
+ *  tarea, o el papel deducido de las horas de RPS con menos de un minuto). */
+function personasSueltas(of: HistorialOF): PersonaConRol[] {
+  const reparto = repartoDe([of]);
+  const enTareas = new Set((of.tareas ?? []).flatMap((t) => t.personas.map((p) => p.nombre)));
+  const conTiempo = personasConRol(personasDeOF(of), reparto.autores, reparto.revisores, reparto.consta, reparto.registrados);
+  const deducidos: PersonaConRol[] = !reparto.consta && of.rolDeducido
+    ? [...of.rolDeducido.quienPlanteo, ...of.rolDeducido.quienReviso]
+      .filter((nombre) => !conTiempo.some((p) => p.nombre === nombre))
+      .map((nombre) => ({ nombre, min: 0 }))
+    : [];
+  return [...conTiempo, ...deducidos].filter((p) => !enTareas.has(p.nombre));
+}
+
+function PersonasSueltas({ of }: { of: HistorialOF }) {
+  const personas = personasSueltas(of);
+  if (!personas.length) return null;
+  const reparto = repartoDe([of]);
+  return (
+    <p className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-text-muted">
+      {personas.map((p) => {
+        const rol = p.rol;
+        const deducido = !reparto.consta
+          ? of.rolDeducido?.quienPlanteo.includes(p.nombre) ? "Autor" : of.rolDeducido?.quienReviso.includes(p.nombre) ? "Revisor" : null
+          : null;
+        return (
+          <span key={p.nombre}>
+            {rol && <span className={ROL[rol].texto}>{rol === "plantear" ? "Autor" : "Revisor"} </span>}
+            {deducido && <span title="Deducido de las horas de RPS" className="rounded bg-text-muted/15 px-1 text-[9px] font-bold uppercase text-text-muted ring-1 ring-border-strong">{deducido}</span>}
+            {" "}{p.nombre} {deducido && p.min === 0 ? "<1m" : tiempoDePersona(p)}
+          </span>
+        );
+      })}
+    </p>
+  );
+}
+
+/** Las OF del pedido en TARJETAS, una por OF (Iván, 01/12/2026: «parecido a
+ *  lo que tenemos pero por OF, compactar lo máximo»). La lista y la ficha del
+ *  Historial.
+ *
+ *  Por centro, la misma OF salía hasta en cuatro columnas a alturas distintas
+ *  y no se leía qué le pasó. Aquí cada OF es UNA tarjeta, y dentro una fila
+ *  por centro: a la izquierda el centro y su tiempo, a la derecha sus tareas
+ *  con quién las echó. Las tarjetas van en columnas que se rellenan de arriba
+ *  abajo (`columns`), sin huecos bajo las cortas; en la ficha, estrecha, cabe
+ *  una y van una debajo de otra.
+ *
+ *  Los minutos de cada centro no se suman en un total de la OF: 1 h de OT y
+ *  23 h de Taller no dan un número que sirva a nadie.
+ *
+ *  La consulta sin login y Dirección siguen con `OFsDeLaFicha`. */
+export function OFsEnTarjetas({
+  ofs,
+  seccion,
+  gastado,
+  compras,
+  reservas,
+  onReintentarGastado,
+}: {
+  ofs: HistorialOF[];
+  seccion: SeccionId;
+  gastado?: Record<string, MaterialGastadoOF[]> | null;
+  compras?: Record<string, CompraOF[]> | null;
+  reservas?: ReservasPedido | null;
+  onReintentarGastado?: () => void;
+}) {
+  if (!ofs.length) return <p className="py-1 text-xs text-text-muted">Sin OF vinculadas al pedido en RPS.</p>;
+  const grupos = agruparPorOF(ofs, seccion);
+  const centros = agruparCentros(ofs)
+    .filter((c) => c.totalMin > 0)
+    .sort((a, b) => rangoCentro(a.id, seccion) - rangoCentro(b.id, seccion));
+  return (
+    <div>
+      {/* El total de cada centro en el pedido: lo que antes decía la cabecera
+          de cada columna. Con una OF sobra, va en su tarjeta. */}
+      {grupos.length > 1 && centros.length > 0 && (
+        <p
+          className="mb-1.5 flex flex-wrap items-center gap-x-4 gap-y-0.5 px-0.5 text-[11px]"
+          title="Tiempo imputado en RPS a cada centro, en todo el pedido"
+        >
+          {centros.map((c) => (
+            <span key={c.id} className="flex items-center gap-1.5">
+              <span className={`size-2 shrink-0 rounded-full ${CENTRO_TONO[c.id].punto}`} aria-hidden="true" />
+              <span className="text-text-muted">{c.nombre}</span>
+              <span className={`font-mono font-semibold tabular-nums ${CENTRO_TONO[c.id].texto}`}>{fmtMin(c.totalMin)}</span>
+            </span>
+          ))}
+        </p>
+      )}
+      <div className="columns-[38rem] gap-3">
+        {grupos.map((g) => (
+          <TarjetaOF
+            key={g.codigo}
+            grupo={g}
+            seccion={seccion}
+            gastadoOF={gastado === null ? null : gastado?.[g.codigo]}
+            comprasOF={compras?.[g.codigo]}
+            reservas={reservas}
+            onReintentarGastado={onReintentarGastado}
+          />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function TarjetaOF({
+  grupo,
+  seccion,
+  gastadoOF,
+  comprasOF,
+  reservas,
+  onReintentarGastado,
+}: {
+  grupo: OFConCentros;
+  seccion: SeccionId;
+  gastadoOF: MaterialGastadoOF[] | null | undefined;
+  comprasOF?: CompraOF[];
+  reservas?: ReservasPedido | null;
+  onReintentarGastado?: () => void;
+}) {
+  const conMaterial = grupo.entradas.find((e) => e.materiales?.length || e.notasProduccion) ?? grupo.entradas[0];
+  return (
+    // CADA OF EN SU PANEL (Iván, 01/12/2026: «lo veo todo muy plano»): con
+    // solo una raya entre OF costaba ver dónde acababa una. Un escalón MÁS
+    // CLARO que el desplegado, no más oscuro —las cajas hundidas eran lo que
+    // Pendientes quitó el 30/11—, con la sombra de los paneles.
+    <article className="mb-3 break-inside-avoid overflow-hidden rounded-2xl bg-surface text-xs shadow-[var(--hero-sombra-panel)] dark:bg-surface-2">
+      {/* Código, nombre y, en la misma línea, descripción de venta y material.
+          El nombre cede sitio antes que los botones; abierta, la descripción
+          baja debajo de toda la línea (`order-last`). */}
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-border px-3.5 pt-2.5 pb-2">
+        {/* El escalón de arriba: la OF a 14 px. Los centros, rótulos pequeños;
+            las tareas, a 12; quién, apagado. Todo a 11 px no se distinguía. */}
+        <span className="min-w-[8rem] flex-1 truncate text-sm leading-snug" title={`${grupo.codigo} · ${grupo.descripcion}`}>
+          <span className="font-mono font-bold text-brand-800 dark:text-brand-300">{grupo.codigo}</span>
+          {grupo.descripcion && <span className="font-semibold text-text"> · {grupo.descripcion}</span>}
+        </span>
+        {grupo.detalleVenta && <DetalleVenta texto={grupo.detalleVenta} enFila />}
+        <Materiales
+          of={conMaterial}
+          gastadoOF={gastadoOF}
+          comprasOF={comprasOF}
+          reservas={reservas}
+          onReintentarGastado={onReintentarGastado}
+          className=""
+        />
+      </div>
+      {/* UNA REJILLA para todos los centros de la OF, con columnas comunes
+          (subgrid): centro · tarea · quién · tiempo, y la raya fina delante de
+          quién y del tiempo, como en Pendientes. Tu sección, con el detalle;
+          los demás centros, resumidos en una línea y con el detalle al pasar
+          el ratón (Iván, 01/12/2026). */}
+      <div className="grid grid-cols-[5.5rem_fit-content(18rem)_minmax(0,1fr)_auto] items-baseline gap-x-3 px-3.5 py-1.5">
+        {grupo.entradas.map((of) => (
+          <FilasCentro key={of.centro ?? "ot"} of={of} resumido={(of.centro ?? "ot") !== seccion} />
+        ))}
+      </div>
+    </article>
+  );
+}
+
+const CELDA_RAYA = "border-l border-border pl-3";
+type TareaHistorial = NonNullable<HistorialOF["tareas"]>[number];
+
+/** El papel de cada persona en la OF, si se sabe: registrado en Coordina, o
+ *  deducido de las horas de RPS (en gris). El mismo criterio que `TareasDeOF`. */
+function rolesDe(of: HistorialOF): (nombre: string) => { rol: "plantear" | "revisar"; deducido: boolean } | undefined {
+  const reparto = repartoDe([of]);
+  const deducido = of.rolDeducido;
+  if (!reparto.consta && !deducido) return () => undefined;
+  const autores = reparto.consta ? reparto.autores : deducido?.quienPlanteo;
+  const revisores = reparto.consta ? reparto.revisores : deducido?.quienReviso;
+  return (nombre) => {
+    if (autores?.includes(nombre)) return { rol: "plantear", deducido: !reparto.consta };
+    if (revisores?.includes(nombre)) return { rol: "revisar", deducido: !reparto.consta };
+    return undefined;
+  };
+}
+
+/** «Cortar» y no «CORTAR»: en el resumen, una tras otra, las mayúsculas de RPS
+ *  se leían como un solo bloque. */
+const tareaCorta = (t: TareaHistorial) => {
+  const d = t.descripcion.trim().toLowerCase();
+  return d ? d.charAt(0).toUpperCase() + d.slice(1) : t.codigo;
+};
+
+/** Las filas de un centro en la rejilla de la OF.
+ *
+ *  Con detalle (la sección que se consulta): una fila por tarea, con quién y
+ *  cuánto. El total del centro va bajo su nombre si suma varias tareas. Las
+ *  tareas sin un minuto ni nadie se juntan en una línea al final.
+ *
+ *  Resumido (los demás centros): UNA línea con sus tareas y tiempos, y el total
+ *  a la derecha. Quién echó cada tarea, al pasar el ratón. */
+function FilasCentro({ of, resumido }: { of: HistorialOF; resumido: boolean }) {
+  const id = of.centro ?? "ot";
+  const tono = CENTRO_TONO[id];
+  const rolDe = rolesDe(of);
+  const tareas = of.tareas ?? [];
+  const sinNadie = (t: TareaHistorial) =>
+    t.tiempoImputadoMin <= 0 && !t.personas.some((p) => p.min > 0 || rolDe(p.nombre));
+  const personasDe = (t: TareaHistorial) => t.personas.filter((p) => p.min > 0 || rolDe(p.nombre)).sort(porMinutos);
+  const conTiempo = tareas.filter((t) => t.tiempoImputadoMin > 0).length;
+  const sueltas = personasSueltas(of);
+
+  const celdaCentro = (i: number) => (
+    <span className="col-start-1 flex min-w-0 items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wide text-text-muted">
+      {i === 0 && (
+        <>
+          <span className={`size-2 shrink-0 rounded-full ${tono.punto}`} aria-hidden="true" />
+          {CENTRO_CORTO[id]}
+        </>
+      )}
+      {/* El total del centro, en la segunda línea, si suma más de una tarea. */}
+      {i === 1 && conTiempo > 1 && (
+        <span className={`pl-3.5 font-mono text-[11px] normal-case tracking-normal tabular-nums ${tono.texto}`}>{fmtMin(of.tiempoImputadoMin)}</span>
+      )}
+    </span>
+  );
+
+  if (resumido) {
+    const conAlgo = tareas.filter((t) => !sinNadie(t));
+    const vacias = tareas.filter(sinNadie);
+    // Con una sola tarea con trabajo, cabe también quién la hizo.
+    const unaSola = conAlgo.length === 1 ? personasDe(conAlgo[0]).map((p) => p.nombre).join(", ") : "";
+    // EL DETALLE AL PASAR EL RATÓN, maquetado (Iván, 01/12/2026: con el
+    // `title`, todo salía en un párrafo seguido y no se leía): cada tarea en
+    // su línea con su tiempo a la derecha y, debajo, quién la echó.
+    const detalle = (
+      <div className="mt-1 min-w-64 divide-y divide-current/15 text-[11px] leading-snug">
+        {tareas.map((t) => {
+          const ps = personasDe(t);
+          return (
+            <div key={t.codigo} className="py-1">
+              <div className="flex items-baseline justify-between gap-4">
+                <span className="font-medium">
+                  <span className="font-mono text-[10px] opacity-60">{t.codigo}</span> {tareaCorta(t)}
+                </span>
+                <span className="shrink-0 font-mono font-semibold tabular-nums">
+                  {t.tiempoImputadoMin > 0 ? fmtMin(t.tiempoImputadoMin) : "—"}
+                </span>
+              </div>
+              {ps.length > 0 && (
+                <div className="mt-0.5 opacity-75">
+                  {ps.map((p) => `${p.nombre} ${p.min > 0 ? fmtMin(p.min) : "<1m"}`).join(" · ")}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    );
+    return (
+      <div className="col-span-full grid grid-cols-subgrid border-b border-border py-1.5 last:border-b-0">
+        {celdaCentro(0)}
+        <Pista
+          texto={`${NOMBRE_CENTRO[id]}${of.tiempoImputadoMin > 0 ? ` · ${fmtMin(of.tiempoImputadoMin)}` : ""}`}
+          contenido={tareas.length ? detalle : undefined}
+          lado="abajo"
+        >
+        <span className="col-span-2 min-w-0 cursor-help truncate text-text-muted">
+          {conAlgo.length === 0 ? (
+            <>
+              <span className="font-semibold">Sin fichajes</span>
+              {vacias.length > 0 && `: ${vacias.map(tareaCorta).join(" · ")}`}
+            </>
+          ) : (
+            <>
+              {conAlgo.map((t, i) => (
+                <span key={t.codigo}>
+                  {i > 0 && " · "}
+                  <span className="text-text">{tareaCorta(t)}</span>
+                  {t.tiempoImputadoMin > 0 && conAlgo.length > 1 && (
+                    <span className="tabular-nums"> {fmtMin(t.tiempoImputadoMin)}</span>
+                  )}
+                </span>
+              ))}
+              {unaSola && <span> · {unaSola}</span>}
+            </>
+          )}
+        </span>
+        </Pista>
+        <span className={`text-right font-mono tabular-nums ${CELDA_RAYA} ${of.tiempoImputadoMin > 0 ? `font-semibold ${tono.texto}` : "text-text-muted"}`}>
+          {of.tiempoImputadoMin > 0 ? fmtMin(of.tiempoImputadoMin) : "—"}
+        </span>
+      </div>
+    );
+  }
+
+  const vacias = tareas.filter(sinNadie);
+  const juntas = vacias.length >= 2;
+  const visibles = juntas ? tareas.filter((t) => !vacias.includes(t)) : tareas;
+  // Con UNA sola tarea, su nombre no dice nada: en OT siempre es «Plantear y
+  // preparar archivos…» (Iván, 01/12/2026). Al pasar el ratón sigue saliendo.
+  // Con dos o más, sí, que se vea cuál es cuál (la trampa de la 2 y la 02).
+  const sinNombre = tareas.length === 1;
+  return (
+    <div className="col-span-full grid grid-cols-subgrid border-b border-border py-1 last:border-b-0">
+      {visibles.map((tarea, i) => {
+        const personas = personasDe(tarea);
+        const vacia = tarea.tiempoImputadoMin <= 0;
+        return (
+          <div
+            key={tarea.codigo}
+            className={`col-span-full grid grid-cols-subgrid py-0.5 ${vacia ? "text-text-muted" : ""}`}
+            title={sinNombre ? `${tarea.codigo} ${tarea.descripcion}` : undefined}
+          >
+            {celdaCentro(i)}
+            {!sinNombre && (
+              <span className="min-w-0 truncate" title={`${tarea.codigo} ${tarea.descripcion}`}>
+                <span className="font-mono text-[10px] text-text-muted">{tarea.codigo}</span> {tarea.descripcion}
+              </span>
+            )}
+            {/* Sin nombre de tarea, quién ocupa su hueco y empieza donde el
+                texto de los demás centros. */}
+            <span className={`flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-text-muted ${sinNombre ? "col-span-2" : CELDA_RAYA}`}>
+              {personas.map((p) => {
+                const papel = rolDe(p.nombre);
+                const dias = p.desde && p.hasta
+                  ? p.desde === p.hasta
+                    ? `Imputado el ${fmtFechaLarga(p.desde)}`
+                    : `Imputado del ${fmtFechaLarga(p.desde)} al ${fmtFechaLarga(p.hasta)} (${rangoDias(p.desde, p.hasta, hoyISO())})`
+                  : undefined;
+                return (
+                  // Sin etiqueta «Autor»/«Revisor» (Iván, 01/12/2026): como en
+                  // la tabla de OF de Pendientes, el nombre y, en color, su
+                  // papel —verde planteó, violeta revisó—; escrito, al pasar el
+                  // ratón. Deducido de las horas de RPS, sin color.
+                  <span
+                    key={p.nombre}
+                    className="flex items-center gap-1 whitespace-nowrap"
+                    title={[
+                      papel && `${papel.rol === "plantear" ? "Autor" : "Revisor"}${papel.deducido ? " (deducido de las horas de RPS)" : ""}: ${p.nombre}`,
+                      dias,
+                    ].filter(Boolean).join("\n") || undefined}
+                  >
+                    <span className={papel && !papel.deducido ? `font-medium ${ROL[papel.rol].texto}` : "text-text"}>{p.nombre}</span>
+                    {/* Solo, su tiempo es el de la tarea, que va a la derecha. */}
+                    {!(personas.length === 1 && p.min === tarea.tiempoImputadoMin && p.min > 0) && (
+                      <span className="tabular-nums">{p.min > 0 ? fmtMin(p.min) : "<1m"}</span>
+                    )}
+                  </span>
+                );
+              })}
+            </span>
+            <span className={`text-right font-mono tabular-nums ${CELDA_RAYA} ${vacia ? "" : `font-semibold ${tono.texto}`}`}>
+              {vacia ? "—" : fmtMin(tarea.tiempoImputadoMin)}
+            </span>
+          </div>
+        );
+      })}
+      {juntas && (
+        <div className="col-span-full grid grid-cols-subgrid py-0.5 text-text-muted">
+          {celdaCentro(visibles.length)}
+          <span className="col-span-3 min-w-0 truncate" title={vacias.map((t) => `${t.codigo} ${t.descripcion}`).join("\n")}>
+            <span className="font-semibold">Sin tiempo:</span> {vacias.map(tareaCorta).join(" · ")}
+          </span>
+        </div>
+      )}
+      {!tareas.length && (
+        <div className="col-span-full grid grid-cols-subgrid py-0.5 text-text-muted">
+          {celdaCentro(0)}
+          <span className="col-span-3">Sin tareas en RPS{of.tiempoImputadoMin > 0 ? ` · ${fmtMin(of.tiempoImputadoMin)}` : ""}</span>
+        </div>
+      )}
+      {sueltas.length > 0 && (
+        <div className="col-span-3 col-start-2 pb-0.5">
+          <PersonasSueltas of={of} />
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -440,13 +791,22 @@ function MaterialGastado({
         aria-expanded={anclaje !== null}
         aria-haspopup="dialog"
         title="Material que salió del almacén para esta OF, según RPS."
-        className={`${BOTON_DETALLE} ${n > 0 ? "text-teal-700 dark:text-teal-300" : "text-text-muted"}`}
+        // Sin salidas (o sin saberlo aún), texto apagado y no un botón con un
+        // 0: ocupaba lo mismo que un «Gastado 10» sin decir nada (Iván,
+        // 01/12/2026). Sigue abriendo la ventana que lo explica.
+        className={n > 0
+          ? `${BOTON_DETALLE} text-teal-700 dark:text-teal-300`
+          : "inline-flex items-center gap-1 rounded px-1.5 py-1 text-[11px] text-text-muted hover:text-text hover:underline"}
       >
         <IconoSalida />
-        Gastado
-        <span className="rounded-full bg-text-muted/15 px-1.5 text-[10px] font-bold text-text ring-1 ring-border-strong">
-          {n}
-        </span>
+        {n > 0 ? (
+          <>
+            Gastado
+            <span className="rounded-full bg-text-muted/15 px-1.5 text-[10px] font-bold text-text ring-1 ring-border-strong">
+              {n}
+            </span>
+          </>
+        ) : cargando ? "Gastado…" : error ? "Gastado: sin respuesta" : "Sin salidas"}
       </button>
       {anclaje && (
         <VentanaAnclada anclaje={anclaje} onCerrar={cerrar} etiqueta={`Material gastado de la OF ${of}`}>

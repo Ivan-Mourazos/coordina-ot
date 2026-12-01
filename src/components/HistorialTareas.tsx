@@ -206,7 +206,9 @@ function CentroTareas({
                 {/* Con una sola OF en el centro, su total es el del centro, que
                     ya va justo encima: salía el mismo número dos veces (Iván,
                     30/11/2026). */}
-                {centro.ofs.length > 1 && (
+                {/* Sin minutos, nada: un «0m» en la cabecera repetía lo que ya
+                    dice «Sin tiempo» debajo (Iván, 01/12/2026). */}
+                {centro.ofs.length > 1 && of.tiempoImputadoMin > 0 && (
                   <span
                     className={`ml-auto shrink-0 font-mono font-semibold tabular-nums ${acento}`}
                     title="Tiempo imputado en RPS"

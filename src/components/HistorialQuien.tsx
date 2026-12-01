@@ -140,15 +140,16 @@ function LosQueCaben({
     <div ref={ref} className="truncate" title={title}>
       {centro && <span data-centro="">{centro}</span>}
       <span className={apagado ? "" : "text-text"}>
-        {personas.slice(0, caben).map((p, i) => (
+        {/* «Autor» y «Revisor» escritos, y no un punto de color (Iván,
+            01/12/2026: en la columna hay sitio y el punto no se entendía).
+            Con dos seguidos del mismo papel, la palabra va una vez. */}
+        {personas.slice(0, caben).map((p, i, vistas) => (
           <span key={p.nombre} data-nombre="">
             {i > 0 && " · "}
-            {p.rol && (
-              <span
-                aria-hidden
-                className="mr-1 inline-block size-1.5 rounded-full align-middle"
-                style={{ background: ROL[p.rol].color }}
-              />
+            {p.rol && p.rol !== vistas[i - 1]?.rol && (
+              <span className={`mr-1 text-[10px] font-semibold ${ROL[p.rol].texto}`}>
+                {p.rol === "plantear" ? "Autor" : "Revisor"}
+              </span>
             )}
             {p.nombre}
           </span>
