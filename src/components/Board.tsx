@@ -81,7 +81,7 @@ import { accionAlFichar } from "@/lib/accion-pedido";
 import { crearColaGuardados, type ColaGuardados } from "@/lib/cola-guardados";
 import { prepararPaseRevision, solicitarPaseRevision } from "@/lib/pase-revision";
 import { faseEnUnaPalabra, ofOcultaDeOT, pedidoListoParaPasar, puedePasarAProduccion } from "@/lib/fases-tablero";
-import { codigosOFDelPase, decidirPaseParcial, ofsDelPaseParcial, puedeDarPorTerminadas } from "@/lib/paso-parcial";
+import { aprobacionesDelPase, codigosOFDelPase, decidirPaseParcial, ofsDelPaseParcial, puedeDarPorTerminadas, textoRevision } from "@/lib/paso-parcial";
 import { avisosTrasCerrarEnRps } from "@/lib/cerrar-of-avisos";
 import { marcarComoImpreso, ofsParaImpreso } from "@/lib/impreso";
 import { CambiarCorreo, CambiarImpresion } from "./CambiarPlanteamiento";
@@ -2645,6 +2645,39 @@ export function Board({
     },
     [miId, persistir, setPedidosSync, completarPedidoAhora, soltarDeMiFichaje],
   );
+  // «Dar por terminadas…» con TODAS marcadas (Iván, 01/12/2026): aprueba las
+  // que faltan, revisadas o no, y pasa el pedido entero. Dos pasos por lo mismo
+  // que `marcarImpreso`; si falla el segundo queda listo, con su «Pasar a
+  // Producción».
+  const pasarTodas = useCallback(
+    async (pedidoId: string, seccion: SeccionId, opciones: Parameters<typeof completarPedidoAhora>[3]) => {
+      setPasarError(null);
+      let pedido = pedidosRef.current.find((p) => p.id === pedidoId);
+      if (!pedido || !miId) return;
+      // Desde que se pintó el diálogo, el pedido ha podido cambiar (liberan una
+      // detenida, entra una OF nueva): entonces no se aprueba nada.
+      if (decidirPaseParcial(pedido.ofs, miId, new Set()).tipo !== "todas") {
+        setPasarError("El pedido ha cambiado mientras lo pasabas. Vuelve a abrir «Dar por terminadas…».");
+        return;
+      }
+      for (const { motivo, ofs } of aprobacionesDelPase(pedido.ofs, miId)) {
+        const ids = ofs.map((o) => o.id);
+        const ok = await persistir({ motivo, cambiosOF: ofs.map(snapshotDe), cortarFichajeDe: ids, seccion });
+        if (!ok) {
+          setPasarError("No se ha guardado y el pedido no ha pasado. Vuelve a probar.");
+          return;
+        }
+        const porId = new Map(ofs.map((o) => [o.id, o]));
+        pedido = { ...pedido, ofs: pedido.ofs.map((o) => porId.get(o.id) ?? o) };
+        setPedidosSync((prev) =>
+          prev.map((p) => (p.id === pedidoId ? { ...p, ofs: p.ofs.map((o) => porId.get(o.id) ?? o) } : p)),
+        );
+        soltarDeMiFichaje(ids);
+      }
+      await completarPedidoAhora(pedidoId, pedido, seccion, opciones);
+    },
+    [miId, persistir, setPedidosSync, completarPedidoAhora, soltarDeMiFichaje],
+  );
   // «Pasar a Producción» con OF desmarcadas: las marcadas se dan por terminadas
   // en RPS de una en una, por la misma ruta que «Dar por terminada en RPS», y
   // el pedido se queda en el tablero con las demás. En orden y sin prisa: cada
@@ -2727,8 +2760,11 @@ export function Board({
   const conEleccionPase = !SECCIONES[seccionDelPase].finalizar && paseAMedias;
   const decisionParcial = conEleccionPase && pedidoAPasar ? decidirPaseParcial(pedidoAPasar.ofs, miId, desmarcadasPase) : null;
   const decisionPase = decisionParcial
-    ? (decisionParcial.tipo === "todas" ? ({ tipo: "nada" } as const) : decisionParcial)
+    ? (decisionParcial.tipo === "todas" ? ({ tipo: "todo" } as const) : decisionParcial)
     : ({ tipo: "todo" } as const);
+  const pasaTodas = decisionParcial?.tipo === "todas";
+  // Las que saldrían sin que nadie las haya revisado, para decirlo antes.
+  const sinRevisarDelPase = pasaTodas ? listaPase.filter((x) => x.elegible && !textoRevision(x.of).revisada).length : 0;
   const sinComprobar = vistaPlanteamiento?.pedidoId === pasarPendiente ? vistaPlanteamiento?.datos.ofsLonaSinComprobar : undefined;
   const idsPaseParcial = decisionPase.tipo === "parcial" ? new Set(decisionPase.ofIds) : null;
   const ofsLonaSinComprobar = decisionPase.tipo === "todo" ? sinComprobar : listaPase
@@ -3506,14 +3542,14 @@ export function Board({
         abierto={pedidoAPasar !== null}
         // Desde «Dar por terminadas…» (pedido a medias) se habla de terminar
         // OF, no de pasar el pedido: el pedido se queda en el tablero.
-        titulo={paseAMedias ? `Dar por terminadas OF de ${pedidoAPasar?.codigo ?? ""}` : `Pasar ${pedidoAPasar?.codigo ?? ""} a Producción`}
+        titulo={paseAMedias && !pasaTodas ? `Dar por terminadas OF de ${pedidoAPasar?.codigo ?? ""}` : `Pasar ${pedidoAPasar?.codigo ?? ""} a Producción`}
         ancho
         textoConfirmar={
           decisionPase.tipo === "parcial"
             ? paseAMedias
               ? `Dar por terminada${decisionPase.ofIds.length === 1 ? "" : `s las ${decisionPase.ofIds.length}`}`
               : `Pasar ${decisionPase.ofIds.length === 1 ? "la marcada" : `las ${decisionPase.ofIds.length} marcadas`}`
-            : paseAMedias ? "Dar por terminadas" : "Pasar a Producción"
+            : paseAMedias && !pasaTodas ? "Dar por terminadas" : "Pasar a Producción"
         }
         confirmarDesactivado={decisionPase.tipo === "nada"}
         mensaje={
@@ -3521,12 +3557,15 @@ export function Board({
             <p className="text-sm text-text">
               {decisionPase.tipo === "parcial"
                 ? `Se dan por terminadas en RPS ${decisionPase.ofIds.length === 1 ? "la OF marcada" : `las ${decisionPase.ofIds.length} OF marcadas`}. Las demás se quedan en tu tablero para pasarlas más tarde.`
-                : decisionParcial?.tipo === "todas"
-                  ? "Deja al menos una OF sin marcar. Para pasarlas todas, «Pasar a Producción»."
-                  : decisionPase.tipo === "nada"
+                : decisionPase.tipo === "nada"
                   ? "Marca al menos una OF para pasar."
                   : `Se dan por terminadas ${ofsAPasar === 1 ? "su OF" : `sus ${ofsAPasar} OF`} y el pedido pasa al Historial.`}
             </p>
+            {sinRevisarDelPase > 0 && (
+              <p className="mt-1 text-sm font-semibold text-amber-800 dark:text-amber-300">
+                {sinRevisarDelPase === 1 ? "1 OF pasa sin revisar." : `${sinRevisarDelPase} OF pasan sin revisar.`}
+              </p>
+            )}
             <p className="mt-1 text-xs text-text-muted">
               Es el final del trabajo de Oficina Técnica: si después hubiera que retocar algo, habría que hablarlo con Producción.
             </p>
@@ -3580,8 +3619,10 @@ export function Board({
                         </span>
                         {motivo === "detenida" && <span className="mt-0.5 block text-amber-800 dark:text-amber-300">Detenida: no se pasa</span>}
                         {motivo === "en_revision" && <span className="mt-0.5 block">En revisión: pasa cuando la aprueben</span>}
-                        {elegible && of.estado !== "aprobada" && (
-                          <span className="mt-0.5 block text-amber-800 dark:text-amber-300">Sin revisar</span>
+                        {elegible && (
+                          <span className={`mt-0.5 block ${textoRevision(of).revisada ? "text-text-muted" : "text-amber-800 dark:text-amber-300"}`}>
+                            {textoRevision(of).texto}
+                          </span>
                         )}
                         {motivo === "de_otro" && (
                           <span className="mt-0.5 block">
@@ -3830,7 +3871,7 @@ export function Board({
             void pasarParcial(decisionPase.ofIds, seccionDelPase, imprimir);
             return;
           }
-          completarPedidoAhora(id, undefined, undefined, {
+          const opciones = {
             imprimirPlanteamiento: eleccion ? eleccion.imprimir.length > 0 : seleccion.length > 0,
             ...(conImpresos && !eleccion ? { imprimirSolo: seleccion } : {}),
             mandarCorreo: mandarCorreoAlPasar,
@@ -3838,7 +3879,9 @@ export function Board({
             reenviarStock: correoStock === true && !elegirCorreoStock(vista?.stockLona),
             impresion: ajustesImpresion,
             ...(eleccion ? { planteamiento: { ...eleccion, nota: notaCorreo } } : { notaCorreo }),
-          });
+          };
+          if (pasaTodas) void pasarTodas(id, seccionDelPase, opciones);
+          else void completarPedidoAhora(id, undefined, undefined, opciones);
         }}
         onCancelar={() => setPasarPendiente(null)}
       />

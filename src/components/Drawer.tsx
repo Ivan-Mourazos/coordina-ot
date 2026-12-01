@@ -1273,7 +1273,7 @@ export function Drawer({
                           {
                             id: "dar-por-terminadas",
                             label: "Dar por terminadas…",
-                            title: "Eliges qué OF del pedido se dan por terminadas; las demás se quedan en el panel",
+                            title: "Eliges qué OF del pedido se dan por terminadas, revisadas o no; las demás se quedan en el panel",
                             onClick: () => onDarPorTerminadas(pedido.id),
                           },
                         ]

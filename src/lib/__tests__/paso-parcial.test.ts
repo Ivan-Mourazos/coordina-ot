@@ -1,6 +1,51 @@
 import { describe, expect, test } from "vitest";
-import { decidirPaseParcial, ofsDelPase, ofsDelPaseParcial, puedeDarPorTerminadas } from "../paso-parcial";
+import { puedePasarAProduccion } from "../fases-tablero";
+import { aprobacionesDelPase, decidirPaseParcial, ofsDelPase, ofsDelPaseParcial, puedeDarPorTerminadas, textoRevision } from "../paso-parcial";
 import type { OF } from "../types";
+
+// Trabajo que no lleva revisión (ASSA ABLOY, Tamara): con todas marcadas se
+// pasa el pedido entero sin obligar a revisarlo (Iván, 01/12/2026).
+describe("todas marcadas: el pedido entero, revisado o no", () => {
+  const todas = () => [
+    of("1:9", { estado: "pendiente" }),
+    of("2:9", { estado: "en_curso" }),
+    of("3:9", { estado: "devuelta", revisada: true }),
+    of("4:9", { estado: "en_curso", revisada: true }),
+    of("5:9", { estado: "aprobada", revisada: true }),
+  ];
+
+  test("se aprueban solo las que faltan, cada una con su motivo", () => {
+    const ofs = todas();
+    expect(decidirPaseParcial(ofs, "ivan", new Set())).toEqual({ tipo: "todas" });
+    const tandas = aprobacionesDelPase(ofs, "ivan");
+    expect(tandas.map((t) => [t.motivo, t.ofs.map((o) => o.id)])).toEqual([
+      ["aprobar_sin_revision", ["1:9", "2:9"]],
+      ["aprobar_corregida", ["3:9", "4:9"]],
+    ]);
+    const aprobadas = tandas.flatMap((t) => t.ofs);
+    expect(aprobadas.every((o) => o.estado === "aprobada" && o.fichandoRol === null)).toBe(true);
+    // Aprobarla no es revisarla: el histórico no puede decir que alguien la miró.
+    expect(aprobadas.map((o) => o.revisada === true)).toEqual([false, false, true, true]);
+    const porId = new Map(aprobadas.map((o) => [o.id, o]));
+    expect(puedePasarAProduccion({ situacion: "procesado", ofs: ofs.map((o) => porId.get(o.id) ?? o) }, "ivan")).toBe(true);
+  });
+
+  test("nunca aprueba las de otra persona, las detenidas ni las mandadas a revisar", () => {
+    expect(aprobacionesDelPase([
+      of("1:9", { estado: "en_curso", autorId: "tamara" }),
+      of("2:9", { estado: "en_curso", detenida: true }),
+      of("3:9", { estado: "por_revisar", revisorId: "tamara" }),
+    ], "ivan")).toEqual([]);
+  });
+
+  test("cada OF dice si se ha revisado", () => {
+    expect(todas().map((o) => textoRevision(o).texto)).toEqual([
+      "Sin revisar", "Sin revisar", "Devuelta, con correcciones sin revisar", "Revisada, con cambios sin revisar", "Revisada",
+    ]);
+    expect(textoRevision(of("6:9", { estado: "aprobada" })).revisada).toBe(false);
+    expect(textoRevision(todas()[4]).revisada).toBe(true);
+  });
+});
 
 const of = (id: string, extra: Partial<OF> = {}): OF => ({
   id, codigo: id.split(":")[0], descripcion: "", familia: "TOLDO", piezas: 1,

@@ -80,3 +80,33 @@ export function decidirPaseParcial(ofs: OF[], miId: string | null, desmarcadas: 
   const quedaOtra = ofsQueCuentan({ ofs }).some((o) => !o.cerradaRps && !ofIds.includes(o.id));
   return quedaOtra ? { tipo: "parcial", ofIds } : { tipo: "todas" };
 }
+
+// ─── Todas marcadas: pasa el pedido entero, revisado o no ───────────────────
+// Hay trabajo que no lleva revisión (ASSA ABLOY). Desde el 01/12/2026 (Iván)
+// marcar todas no se bloquea: se aprueban las que faltan y el pedido pasa con
+// el `completar` de siempre. La lista dice cuáles van sin revisar.
+
+/** Las OF que hay que aprobar para pasar el pedido entero, ya aprobadas y por
+ *  motivo: una que nadie revisó no es lo mismo que una corregida, y el
+ *  registro y las métricas los distinguen. `revisada` no se toca. */
+export function aprobacionesDelPase(
+  ofs: OF[],
+  miId: string | null,
+): Array<{ motivo: "aprobar_sin_revision" | "aprobar_corregida"; ofs: OF[] }> {
+  const faltan = ofsDelPaseParcial(ofs, miId).filter((x) => x.elegible && x.of.estado !== "aprobada").map((x) => x.of);
+  const aprobada = (of: OF): OF => ({ ...of, estado: "aprobada", fichandoRol: null });
+  return [
+    { motivo: "aprobar_sin_revision" as const, ofs: faltan.filter((o) => o.revisada !== true).map(aprobada) },
+    { motivo: "aprobar_corregida" as const, ofs: faltan.filter((o) => o.revisada === true).map(aprobada) },
+  ].filter((t) => t.ofs.length > 0);
+}
+
+/** Si la OF, tal como va a salir, la ha revisado alguien. */
+export function textoRevision(of: OF): { texto: string; revisada: boolean } {
+  if (of.revisada !== true) return { texto: "Sin revisar", revisada: false };
+  if (of.estado === "aprobada") return { texto: "Revisada", revisada: true };
+  return {
+    texto: of.estado === "devuelta" ? "Devuelta, con correcciones sin revisar" : "Revisada, con cambios sin revisar",
+    revisada: false,
+  };
+}
