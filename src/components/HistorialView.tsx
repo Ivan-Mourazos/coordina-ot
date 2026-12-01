@@ -539,7 +539,10 @@ function FilaHistorial({
       onAlternar={alternar}
       etiqueta={item.pedido}
       idDetalle={`ofs-${seccion}-${item.pedido}`}
-      titulo={tituloPasado}
+      /* Sin `titulo` (Iván, 01/12/2026): la cabecera es un botón que cubre la
+         fila entera, y el globo del navegador con «Marcado en Coordina…»
+         salía en cualquier punto de ella y se quedaba al quitar el ratón de
+         los botones, como si una ventana no se cerrara. */
       /* Cada pedido, su propia tarjeta con relieve, y hundida al abrirla —lo
          mismo que Pendientes—. El día sigue teniendo su rótulo encima; lo que
          se va es la caja que envolvía a todas las filas (`sinCaja` arriba),
