@@ -1,8 +1,15 @@
 [
   {
     "id": "2026-12-01",
-    "hasta": "0b4ecbb",
+    "hasta": "ac0bbf4",
     "cambios": [
+      {
+        "tipo": "arreglado",
+        "titulo": "Las unidades hechas en el Parque Empresarial ya no salen a 0",
+        "apartado": "produccion",
+        "detalle": "En las tareas de cada OF ves las mismas unidades que en Apryl, por ejemplo 60/100.",
+        "tanda": 2
+      },
       {
         "tipo": "mejor",
         "titulo": "En el Historial, cada OF en su panel con lo que hizo cada centro",
