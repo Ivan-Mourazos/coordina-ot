@@ -53,6 +53,7 @@ export function PanelAlPasar({
   const [anclaje, setAnclaje] = useState<Anclaje | null>(null);
   const [fija, setFija] = useState(false);
   const contenedor = useRef<HTMLSpanElement>(null);
+  const boton = useRef<HTMLButtonElement>(null);
   const temporizador = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(temporizador.current), []);
 
@@ -70,6 +71,23 @@ export function PanelAlPasar({
     if (fija) return;
     temporizador.current = setTimeout(() => setAnclaje(null), espera);
   };
+  // Red por debajo de `onPointerLeave`: si la ficha se repinta con el ratón
+  // encima y React cambia el botón por otro, el navegador no avisa de la
+  // salida y la ventana se quedaba abierta aunque el ratón recorriera todo el
+  // texto (Iván, 01/12/2026). Mientras está abierta solo por pasar, cualquier
+  // movimiento del ratón fuera del botón la cierra.
+  const abiertaAlPasar = anclaje !== null && !fija;
+  useEffect(() => {
+    if (!abiertaAlPasar) return;
+    function onMover(e: PointerEvent) {
+      if (e.pointerType !== "mouse") return;
+      if (e.target instanceof Node && boton.current?.contains(e.target)) return;
+      clearTimeout(temporizador.current);
+      setAnclaje(null);
+    }
+    document.addEventListener("pointermove", onMover, true);
+    return () => document.removeEventListener("pointermove", onMover, true);
+  }, [abiertaAlPasar]);
   const otroMenuAbierto = () => {
     const abierto = document.querySelector('[popover="auto"]:popover-open');
     return abierto !== null && !contenedor.current?.contains(abierto);
@@ -84,6 +102,7 @@ export function PanelAlPasar({
       }}
     >
       <button
+        ref={boton}
         type="button"
         aria-haspopup="dialog"
         aria-expanded={anclaje !== null}
