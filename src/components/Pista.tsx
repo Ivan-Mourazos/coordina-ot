@@ -12,6 +12,7 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
+import { CabeceraVentana } from "./VentanaAnclada";
 
 // ─── La pista de un botón ────────────────────────────────────────────────────
 // El `title` del navegador tarda un segundo largo en salir, es un recuadro gris
@@ -240,10 +241,17 @@ function Globo({
       ref={caja}
       popover="hint"
       aria-hidden="true"
-      className={`pista pista-${lado} pointer-events-none inset-auto m-0 w-max ${contenido ? "max-w-96" : "max-w-72"} overflow-visible rounded-lg px-2.5 py-1.5`}
+      // Con una tabla dentro (`contenido`) es un panel de datos, no el nombre de
+      // un icono: se ve como las demás ventanas (VentanaAnclada, 01/12/2026).
+      className={`pointer-events-none inset-auto m-0 w-max overflow-visible ${
+        contenido
+          ? "ventana-3d max-w-96 rounded-xl p-2.5 text-text outline-1 outline-border-strong"
+          : `pista pista-${lado} max-w-72 rounded-lg px-2.5 py-1.5`
+      }`}
       style={{ left: 0, top: 0, visibility: "hidden" }}
     >
-      {texto && <p className="text-xs font-semibold leading-tight">{texto}</p>}
+      {texto &&
+        (contenido ? <CabeceraVentana titulo={texto} /> : <p className="text-xs font-semibold leading-tight">{texto}</p>)}
       {/* Sin `texto` (lo que viene de un `title`): una sola línea de lectura, a
           opacidad entera y respetando los saltos que traiga. */}
       {detalle && (

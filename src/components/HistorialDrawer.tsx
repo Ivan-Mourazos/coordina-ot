@@ -2,11 +2,11 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { HistorialPedidoDetalle, MaterialGastadoOF, ReservasPedido } from "@/lib/historial";
+import { juntarAvisos } from "@/lib/avisos-produccion";
 import type { CompraOF, Operario } from "@/lib/types";
 import { esCodigoPedido } from "@/lib/types";
 import {
   CabeceraFicha,
-  ComentarioPedido,
   MarcoFicha,
   TITULO_BLOQUE,
 } from "./MarcoFicha";
@@ -190,23 +190,21 @@ export function HistorialDrawer({
           prioridad={detalle?.prioridad}
           cliente={detalle?.cliente}
           negocio={detalle?.negocio}
+          comentario={detalle?.comentarioVenta}
+          avisos={
+            detalle
+              ? juntarAvisos(detalle.ofs.map((o) => ({ codigo: o.codigo, textos: o.notasProduccion ? [o.notasProduccion] : [] })))
+              : null
+          }
           // En la cabecera, como en la ficha del tablero (Iván, 08/11/2026):
           // en el cuerpo gastaban una línea más y quedaban despegados.
           datos={detalle ? [
-            // Las dos fechas son UN dato ("del … al …"): separadas por un
-            // punto quedaba "24/09/2026 · → 11/09/2026", con el punto y la
-            // flecha peleándose por decir lo mismo.
-            // CON su nombre delante. "24/09/2026 → 18/09/2026" no decía qué
-            // era cada fecha, y la segunda —cuándo se terminó— suele ser
-            // ANTERIOR a la primera, que es la que pidió el cliente: la
-            // flecha hacía pensar en un orden que no es.
-            { k: "Fecha solicitada", v: `Solicitada ${fmtFecha(detalle.fechaSolicitud)}` },
-            ...(detalle.estadoActual
-              ? []
-              : [{ k: "Fecha de finalización", v: `Terminada ${fmtFecha(detalle.fechaFinalizacion)}` }]),
-            ...(detalle.estadoActual ? [{ k: "Estado actual", v: detalle.estadoActual }] : []),
-            { k: "Piezas", v: `${detalle.piezas} ${detalle.piezas === 1 ? "pieza" : "piezas"}` },
-            ...(detalle.ciudadEntrega ? [{ k: "Entrega en", v: detalle.ciudadEntrega }] : []),
+            { k: "Solicitada", v: fmtFecha(detalle.fechaSolicitud) },
+            detalle.estadoActual
+              ? { k: "Estado", v: detalle.estadoActual }
+              : { k: "Terminada", v: fmtFecha(detalle.fechaFinalizacion) },
+            { k: "Piezas", v: String(detalle.piezas) },
+            ...(detalle.ciudadEntrega ? [{ k: "Entrega", v: detalle.ciudadEntrega }] : []),
           ] : []}
           familias={detalle?.familias}
           // Los mismos atajos que la ficha del tablero (Iván, 08/11/2026): el
@@ -335,6 +333,7 @@ export function HistorialDrawer({
                 </h3>
                 <OFsEnTarjetas
                   key={`${pedido}:${seccion}`}
+                  enFicha
                   ofs={detalle.ofs}
                   seccion={seccion}
                   gastado={gastado}
@@ -354,8 +353,6 @@ export function HistorialDrawer({
               {seccion === "ot" && esCodigoPedido(pedido) && (
                 <HojaAlmacenPedido key={`almacen:${pedido}`} pedido={pedido} />
               )}
-
-              {detalle.comentarioVenta && <ComentarioPedido texto={detalle.comentarioVenta} />}
 
               {/* "Volver a plantear el pedido": sección 3 de la spec del
                   15/09/2026. AL FINAL: es una acción rara y arriba del todo se

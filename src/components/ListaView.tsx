@@ -2,7 +2,7 @@
 
 import { PedidoCodigo } from "./PedidoCodigo";
 
-import { useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { useLayoutEffect, useMemo, useRef, type MouseEvent, type ReactNode } from "react";
 import type { Operario, Pedido } from "@/lib/types";
 import {
   estaFinalizado,
@@ -40,11 +40,12 @@ import { BloqueLista } from "./BloqueLista";
 import { FilaDesplegable } from "./FilaDesplegable";
 import { useAcordeon } from "./Acordeon";
 import { TablaOFs } from "./FilaOF";
+import { juntarAvisos } from "@/lib/avisos-produccion";
+import { AvisosEnUnaLinea, TextoEnUnaLinea } from "./PanelAlPasar";
 import { negocioAparte } from "@/lib/negocio";
 import { ChipComprometida } from "./ChipComprometida";
 import { comprometidaVencida } from "@/lib/comprometida";
 import { useFechasOcultas } from "@/lib/recorrido-fechas";
-import { IconoAviso } from "./Iconos";
 
 // ─── Vista Lista ─────────────────────────────────────────────────────────────
 // La consulta densa: todo lo que aún no ha pasado a Producción, para mirar de
@@ -829,14 +830,6 @@ export function ListaView({
                           <span className="text-xs font-normal text-text-muted"> · {negocioAparte(p.cliente, p.negocio)}</span>
                         )}
                       </span>
-                      {p.interno && (
-                        <span
-                          className="shrink-0 rounded bg-surface-2 px-1.5 py-0.5 text-[10px] font-bold uppercase text-text-muted ring-1 ring-border"
-                          title="Proyecto interno: sin pedido de venta"
-                        >
-                          Interno
-                        </span>
-                      )}
                     </div>
                   </div>
                   <div className="pointer-events-none flex min-w-0 flex-col justify-center self-stretch border-l border-border pl-3">
@@ -1004,7 +997,7 @@ function Detalle({
 }) {
   const llevado = p.ofs.reduce((n, of) => n + tiempoTotalOF(of), 0);
   const estimado = p.ofs.reduce((n, of) => n + of.tiempoEstimadoMin, 0);
-  const avisos = [...new Set(p.ofs.flatMap((of) => of.avisos ?? []))];
+  const avisos = juntarAvisos(p.ofs.map((o) => ({ codigo: o.codigo, textos: o.avisos })));
 
   // Piezas y tiempo, al pie y sin rótulos en mayúsculas (30/11/2026). El
   // material y las compras que iban aquí en texto se quitaron: los dice la
@@ -1033,22 +1026,15 @@ function Detalle({
       {/* Lo que puede parar el trabajo, lo primero y solo si lo hay: los avisos
           que Producción deja en la ruta ("22/06 VISITA MEDIR", sin repetir: en
           un pedido de seis OF suele ser el mismo seis veces) y el comentario
-          del comercial. Con una raya a la izquierda y un ancho de lectura; en
-          un recuadro del color de la página parecían un agujero. */}
-      {avisos.length > 0 && (
-        <ul className="max-w-[80ch] space-y-0.5 border-l-[3px] border-indigo-400/70 pl-2.5">
-          {avisos.map((a) => (
-            <li key={a} className="flex items-start gap-1.5 text-[11px] leading-5 text-indigo-800 dark:text-indigo-200">
-              <IconoAviso className="mt-1 size-3.5" />
-              <span>
-                <span className="font-semibold">Producción: </span>
-                {a}
-              </span>
-            </li>
-          ))}
-        </ul>
+          del comercial, una línea cada uno y con un ancho de lectura. */}
+      {(avisos || p.comentarioVenta?.trim()) && (
+        <div className="max-w-[80ch]">
+          {avisos && <AvisosEnUnaLinea avisos={avisos} />}
+          {p.comentarioVenta?.trim() && (
+            <TextoEnUnaLinea rotulo="Comercial:" texto={p.comentarioVenta} etiqueta="Comentario del comercial" />
+          )}
+        </div>
       )}
-      {p.comentarioVenta && <ComentarioComercial texto={p.comentarioVenta} />}
       <TablaOFs
         ofs={p.ofs}
         operarios={operarios}
@@ -1208,51 +1194,6 @@ function EtiquetaListo() {
     >
       Listo para Producción
     </span>
-  );
-}
-
-/** El comentario del comercial en la fila desplegada, plegado a una línea
- *  como en la ficha (ComentarioPedido): casi siempre es el mismo texto legal
- *  de TGM y, entero, ocupaba dos líneas de 1.500 px en cada pedido abierto. */
-function ComentarioComercial({ texto: crudo }: { texto: string }) {
-  const [abierto, setAbierto] = useState(false);
-  // RPS lo guarda con saltos de línea y espacios al final: con ellos, un
-  // comentario de una línea salía con «Ver más» (Iván, 30/11/2026).
-  const texto = crudo.trim();
-  // «Ver más» solo si de verdad no cabe en una línea: se mide plegado, en vez
-  // de adivinarlo por el número de letras.
-  const parrafo = useRef<HTMLParagraphElement>(null);
-  const [cortado, setCortado] = useState(false);
-  useLayoutEffect(() => {
-    const p = parrafo.current;
-    if (!p || abierto) return;
-    const medir = () => setCortado(p.scrollHeight > p.clientHeight + 1);
-    medir();
-    const observador = new ResizeObserver(medir);
-    observador.observe(p);
-    return () => observador.disconnect();
-  }, [texto, abierto]);
-  const largo = abierto || cortado;
-  return (
-    // Texto que se lee y no se pulsa: una raya a la izquierda y un ancho de
-    // lectura, como los avisos de Producción (30/11/2026). Antes iba hundido
-    // en el color de la página y parecía un agujero en la tarjeta.
-    <div className="max-w-[80ch] border-l-[3px] border-border-strong pl-2.5 text-[11px] leading-5 text-text">
-      <p ref={parrafo} className={abierto ? "whitespace-pre-line" : "line-clamp-1 whitespace-pre-line"}>
-        <span className="font-semibold text-text-muted">Comercial: </span>
-        {texto}
-      </p>
-      {largo && (
-        <button
-          type="button"
-          onClick={() => setAbierto((v) => !v)}
-          aria-expanded={abierto}
-          className="text-[11px] font-semibold text-brand-800 hover:underline dark:text-brand-300"
-        >
-          {abierto ? "Ver menos" : "Ver más"}
-        </button>
-      )}
-    </div>
   );
 }
 

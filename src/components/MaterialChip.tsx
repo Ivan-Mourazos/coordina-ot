@@ -10,9 +10,9 @@ import {
   LINEA,
   LISTA,
   VentanaAnclada,
-  useVentanaAnclada,
 } from "./VentanaAnclada";
 import { IconoCaja, IconoMaterial, IconoMedio, IconoVisto } from "./Iconos";
+import { ANCHO_MATERIAL, PanelAlPasar } from "./PanelAlPasar";
 
 // ─── El recorrido del material de la OF ──────────────────────────────────────
 // Tres manos, y en la oficina se llamaba "reservar" a la primera:
@@ -209,7 +209,6 @@ export function MaterialChip({
    *  no leer el reloj en el render (y para poder probarlo). */
   hoy: string;
 }) {
-  const { anclaje, alternar, cerrar } = useVentanaAnclada();
 
   const lista = materiales ?? [];
   if (lista.length === 0 && compras.length === 0) {
@@ -235,69 +234,44 @@ export function MaterialChip({
   const { porLlegar, tarde } = comprasPendientes([{ compras: [...compras] }], hoy);
 
   return (
-    <>
-      <button
-        type="button"
-        onClick={(e) => {
-          e.stopPropagation();
-          alternar(e.currentTarget);
-        }}
-        aria-expanded={anclaje !== null}
-        aria-haspopup="dialog"
-        title={
-          lista.length === 0
-            ? "Sin material asignado, pero con compras para esta OF"
-            : todoReservado
-              ? "Almacén ha reservado todo el material"
-              : [
-                  `${lista.length - reservadas} de ${lista.length} sin reservar por Almacén`,
-                  aMedias > 0 && `${aMedias} reservado${aMedias === 1 ? "" : "s"} a medias`,
-                ]
-                  .filter(Boolean)
-                  .join(" · ")
-        }
-        className={`${BOTON_DETALLE} ${
-          todoReservado ? "text-teal-700 dark:text-teal-300" : "text-text-muted"
-        }`}
-      >
-        <IconoMaterial />
-        Material
-        {/* Dos números porque son dos pasos: lo asignado en la OF y lo que
-            Almacén ha apartado. Con uno solo no se sabe si falta reservar. */}
-        {lista.length > 0 && (
-          <span
-            className={`rounded-full px-1.5 text-[10px] font-bold text-white ${
-              // -700 y no -600/-500: con texto blanco de 10 px, el teal-600 daba
-              // 3,7:1 y el ámbar-500 2,2:1. Estos pasan de 5.
-              todoReservado ? "bg-teal-700" : aMedias > 0 ? "bg-amber-700" : "bg-gray-600"
-            }`}
-          >
-            {reservadas}/{lista.length}
-          </span>
-        )}
-        {porLlegar > 0 && (
-          <span
-            className={`inline-flex items-center gap-0.5 rounded-full px-1.5 text-[10px] font-bold text-white ${
-              tarde > 0 ? "bg-red-600" : "bg-amber-700"
-            }`}
-            title={
-              tarde > 0
-                ? `${tarde} compra${tarde === 1 ? "" : "s"} con la fecha de entrega pasada`
-                : `${porLlegar} compra${porLlegar === 1 ? "" : "s"} por llegar`
-            }
-          >
-            <IconoCaja className="size-3" />
-            {porLlegar}
-          </span>
-        )}
-      </button>
-
-      {anclaje && (
-        <VentanaAnclada anclaje={anclaje} onCerrar={cerrar} etiqueta="Material y compras de la OF">
-          <DetalleMaterial materiales={lista} compras={compras} hoy={hoy} />
-        </VentanaAnclada>
+    <PanelAlPasar
+      etiqueta="Material y compras de la OF"
+      ancho={ANCHO_MATERIAL}
+      alto={400}
+      claseBoton={`${BOTON_DETALLE} ${todoReservado ? "text-teal-700 dark:text-teal-300" : "text-text-muted"}`}
+      contenido={<DetalleMaterial materiales={lista} compras={compras} hoy={hoy} />}
+    >
+      <IconoMaterial />
+      Material
+      {/* Dos números porque son dos pasos: lo asignado en la OF y lo que
+          Almacén ha apartado. Con uno solo no se sabe si falta reservar. */}
+      {lista.length > 0 && (
+        <span
+          className={`rounded-full px-1.5 text-[10px] font-bold text-white ${
+            // -700 y no -600/-500: con texto blanco de 10 px, el teal-600 daba
+            // 3,7:1 y el ámbar-500 2,2:1. Estos pasan de 5.
+            todoReservado ? "bg-teal-700" : aMedias > 0 ? "bg-amber-700" : "bg-gray-600"
+          }`}
+        >
+          {reservadas}/{lista.length}
+        </span>
       )}
-    </>
+      {porLlegar > 0 && (
+        <span
+          className={`inline-flex items-center gap-0.5 rounded-full px-1.5 text-[10px] font-bold text-white ${
+            tarde > 0 ? "bg-red-600" : "bg-amber-700"
+          }`}
+          title={
+            tarde > 0
+              ? `${tarde} compra${tarde === 1 ? "" : "s"} con la fecha de entrega pasada`
+              : `${porLlegar} compra${porLlegar === 1 ? "" : "s"} por llegar`
+          }
+        >
+          <IconoCaja className="size-3" />
+          {porLlegar}
+        </span>
+      )}
+    </PanelAlPasar>
   );
 }
 

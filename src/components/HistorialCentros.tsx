@@ -7,15 +7,13 @@ import { fmtDiaMesAno, fmtFechaLarga, rangoDias } from "@/lib/fechas";
 import type { SeccionId } from "@/lib/secciones";
 import { TareasPorCentro } from "./HistorialTareas";
 import { CENTRO_CORTO, CENTRO_TONO, NOMBRE_CENTRO, agruparCentros, agruparPorOF, rangoCentro, type OFConCentros } from "@/lib/historial-centros";
-import { Pista } from "./Pista";
 import { DetalleVenta } from "./DetalleVenta";
+import { ANCHO_MATERIAL, PanelAlPasar } from "./PanelAlPasar";
 import {
   BOTON_DETALLE,
   CabeceraVentana,
   LINEA,
   LISTA,
-  VentanaAnclada,
-  useVentanaAnclada,
 } from "./VentanaAnclada";
 import { IconoAviso, IconoCaja, IconoCandado, IconoMaterial, IconoSalida } from "./Iconos";
 import { ListaCompras } from "./MaterialChip";
@@ -89,7 +87,7 @@ export function OFsDeLaFicha({
               <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
                 <Materiales
                   of={conMaterial}
-                  gastadoOF={gastado === null ? null : gastado?.[of.codigo]}
+                  gastadoOF={gastadoDe(gastado, of.codigo)}
                   comprasOF={compras?.[of.codigo]}
                   reservas={reservas}
                   onReintentarGastado={onReintentarGastado}
@@ -103,6 +101,19 @@ export function OFsDeLaFicha({
       }}
     />
   );
+}
+
+/** El gastado de UNA OF a partir de la respuesta del pedido. La respuesta solo
+ *  trae las OF con salidas: una OF que no está es «sin salidas», no «aún
+ *  cargando». Antes se quedaba en «Gastado…» para siempre y parecía que
+ *  seguía buscando (Iván, 01/12/2026). */
+function gastadoDe(
+  gastado: Record<string, MaterialGastadoOF[]> | null | undefined,
+  codigo: string,
+): MaterialGastadoOF[] | null | undefined {
+  if (gastado === null) return null;
+  if (gastado === undefined) return undefined;
+  return gastado[codigo] ?? [];
 }
 
 /** Quien echó tiempo a la OF sin figurar en ninguna de sus tareas (minutos sin
@@ -164,6 +175,7 @@ export function OFsEnTarjetas({
   compras,
   reservas,
   onReintentarGastado,
+  enFicha = false,
 }: {
   ofs: HistorialOF[];
   seccion: SeccionId;
@@ -171,40 +183,50 @@ export function OFsEnTarjetas({
   compras?: Record<string, CompraOF[]> | null;
   reservas?: ReservasPedido | null;
   onReintentarGastado?: () => void;
+  /** En la ficha del pedido el fondo ya es gris: allí cada OF va en blanco,
+   *  como los paneles de Notas y Documentos. */
+  enFicha?: boolean;
 }) {
   if (!ofs.length) return <p className="py-1 text-xs text-text-muted">Sin OF vinculadas al pedido en RPS.</p>;
   const grupos = agruparPorOF(ofs, seccion);
+  // Los que tienen tareas en el pedido, aunque no hayan fichado aún (Iván,
+  // 01/12/2026): «OT 30m» suelto no se sabía de qué era.
   const centros = agruparCentros(ofs)
-    .filter((c) => c.totalMin > 0)
+    .filter((c) => c.totalMin > 0 || c.ofs.some((o) => o.tareas?.length))
     .sort((a, b) => rangoCentro(a.id, seccion) - rangoCentro(b.id, seccion));
   return (
     <div>
       {/* El total de cada centro en el pedido: lo que antes decía la cabecera
           de cada columna. Con una OF sobra, va en su tarjeta. */}
-      {grupos.length > 1 && centros.length > 0 && (
+      {grupos.length > 1 && (
         <p
-          className="mb-1.5 flex flex-wrap items-center gap-x-4 gap-y-0.5 px-0.5 text-[11px]"
+          className="mb-1.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 px-0.5 text-[11px]"
           title="Tiempo imputado en RPS a cada centro, en todo el pedido"
         >
           {centros.map((c) => (
-            <span key={c.id} className="flex items-center gap-1.5">
+            // El nombre corto («OT», «Diseño»), el mismo de las filas: con el
+            // largo, en la ficha no cabía en una línea (Iván, 01/12/2026).
+            <span key={c.id} className="flex items-center gap-1.5" title={c.nombre}>
               <span className={`size-2 shrink-0 rounded-full ${CENTRO_TONO[c.id].punto}`} aria-hidden="true" />
-              <span className="text-text-muted">{c.nombre}</span>
-              <span className={`font-mono font-semibold tabular-nums ${CENTRO_TONO[c.id].texto}`}>{fmtMin(c.totalMin)}</span>
+              <span className="text-text-muted">{CENTRO_CORTO[c.id]}</span>
+              <span className={`font-mono tabular-nums ${c.totalMin > 0 ? `font-semibold ${CENTRO_TONO[c.id].texto}` : "text-text-muted"}`}>
+                {c.totalMin > 0 ? fmtMin(c.totalMin) : "—"}
+              </span>
             </span>
           ))}
         </p>
       )}
-      <div className="columns-[38rem] gap-3">
+      <div className="columns-[38rem] gap-8 [column-rule:1px_solid_var(--border)]">
         {grupos.map((g) => (
           <TarjetaOF
             key={g.codigo}
             grupo={g}
             seccion={seccion}
-            gastadoOF={gastado === null ? null : gastado?.[g.codigo]}
+            gastadoOF={gastadoDe(gastado, g.codigo)}
             comprasOF={compras?.[g.codigo]}
             reservas={reservas}
             onReintentarGastado={onReintentarGastado}
+            enFicha={enFicha}
           />
         ))}
       </div>
@@ -219,6 +241,7 @@ function TarjetaOF({
   comprasOF,
   reservas,
   onReintentarGastado,
+  enFicha,
 }: {
   grupo: OFConCentros;
   seccion: SeccionId;
@@ -226,40 +249,48 @@ function TarjetaOF({
   comprasOF?: CompraOF[];
   reservas?: ReservasPedido | null;
   onReintentarGastado?: () => void;
+  enFicha: boolean;
 }) {
   const conMaterial = grupo.entradas.find((e) => e.materiales?.length || e.notasProduccion) ?? grupo.entradas[0];
   return (
-    // CADA OF EN SU PANEL (Iván, 01/12/2026: «lo veo todo muy plano»): con
-    // solo una raya entre OF costaba ver dónde acababa una. Un escalón MÁS
-    // CLARO que el desplegado, no más oscuro —las cajas hundidas eran lo que
-    // Pendientes quitó el 30/11—, con la sombra de los paneles.
-    <article className="mb-3 break-inside-avoid overflow-hidden rounded-2xl bg-surface text-xs shadow-[var(--hero-sombra-panel)] dark:bg-surface-2">
-      {/* Código, nombre y, en la misma línea, descripción de venta y material.
-          El nombre cede sitio antes que los botones; abierta, la descripción
-          baja debajo de toda la línea (`order-last`). */}
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-border px-3.5 pt-2.5 pb-2">
+    // CADA OF EN SU BLOQUE (Iván, 01/12/2026). Con solo una raya entre OF era
+    // «todo muy plano»; con tarjeta (sombra, rayas de color) no convencía. Un
+    // fondo liso, sin sombra ni borde, y dentro las rayas finas de los datos.
+    // En oscuro, `--hero-relleno`: `surface-2` casi no se distingue del
+    // desplegado (#29292e sobre #26262b).
+    <article
+      className={`mb-3 break-inside-avoid rounded-lg text-xs dark:bg-[var(--hero-relleno)] ${enFicha ? "bg-surface" : "bg-surface-2 not-dark:[&_.chip-3d]:bg-surface!"}`}
+    >
+      {/* El nombre en su línea y los botones debajo (Iván, 01/12/2026): en la
+          misma, cuatro botones no le dejaban más que «YURTA :T…». Debajo
+          siempre, también si cabrían: con unas OF de una forma y otras de otra,
+          las tarjetas no casaban. */}
+      <div className="border-b border-border px-2.5 pt-2 pb-1.5">
         {/* El escalón de arriba: la OF a 14 px. Los centros, rótulos pequeños;
             las tareas, a 12; quién, apagado. Todo a 11 px no se distinguía. */}
-        <span className="min-w-[8rem] flex-1 truncate text-sm leading-snug" title={`${grupo.codigo} · ${grupo.descripcion}`}>
+        <p className="truncate text-sm leading-snug" title={`${grupo.codigo} · ${grupo.descripcion}`}>
           <span className="font-mono font-bold text-brand-800 dark:text-brand-300">{grupo.codigo}</span>
           {grupo.descripcion && <span className="font-semibold text-text"> · {grupo.descripcion}</span>}
-        </span>
-        {grupo.detalleVenta && <DetalleVenta texto={grupo.detalleVenta} enFila />}
-        <Materiales
-          of={conMaterial}
-          gastadoOF={gastadoOF}
-          comprasOF={comprasOF}
-          reservas={reservas}
-          onReintentarGastado={onReintentarGastado}
-          className=""
-        />
+        </p>
+        <div className="mt-1 flex flex-wrap gap-1.5">
+          {grupo.detalleVenta && <DetalleVenta texto={grupo.detalleVenta} enFila />}
+          <Materiales
+            of={conMaterial}
+            gastadoOF={gastadoOF}
+            comprasOF={comprasOF}
+            reservas={reservas}
+            onReintentarGastado={onReintentarGastado}
+            conNotas={!enFicha}
+            className="contents!"
+          />
+        </div>
       </div>
       {/* UNA REJILLA para todos los centros de la OF, con columnas comunes
           (subgrid): centro · tarea · quién · tiempo, y la raya fina delante de
           quién y del tiempo, como en Pendientes. Tu sección, con el detalle;
           los demás centros, resumidos en una línea y con el detalle al pasar
           el ratón (Iván, 01/12/2026). */}
-      <div className="grid grid-cols-[5.5rem_fit-content(18rem)_minmax(0,1fr)_auto] items-baseline gap-x-3 px-3.5 py-1.5">
+      <div className="grid grid-cols-[5.5rem_fit-content(18rem)_minmax(0,1fr)_auto] items-baseline gap-x-3 px-2.5 py-1.5">
         {grupo.entradas.map((of) => (
           <FilasCentro key={of.centro ?? "ot"} of={of} resumido={(of.centro ?? "ot") !== seccion} />
         ))}
@@ -336,7 +367,7 @@ function FilasCentro({ of, resumido }: { of: HistorialOF; resumido: boolean }) {
     // `title`, todo salía en un párrafo seguido y no se leía): cada tarea en
     // su línea con su tiempo a la derecha y, debajo, quién la echó.
     const detalle = (
-      <div className="mt-1 min-w-64 divide-y divide-current/15 text-[11px] leading-snug">
+      <div className="divide-y divide-border text-[11px] leading-snug">
         {tareas.map((t) => {
           const ps = personasDe(t);
           return (
@@ -362,12 +393,22 @@ function FilasCentro({ of, resumido }: { of: HistorialOF; resumido: boolean }) {
     return (
       <div className="col-span-full grid grid-cols-subgrid border-b border-border py-1.5 last:border-b-0">
         {celdaCentro(0)}
-        <Pista
-          texto={`${NOMBRE_CENTRO[id]}${of.tiempoImputadoMin > 0 ? ` · ${fmtMin(of.tiempoImputadoMin)}` : ""}`}
-          contenido={tareas.length ? detalle : undefined}
-          lado="abajo"
+        {/* La misma ventana que Asignado, Reservado y compañía (Iván,
+            01/12/2026): era el globo negro de los iconos, y junto a la blanca
+            de los botones parecían cosas distintas. */}
+        <PanelAlPasar
+          etiqueta={`Tareas y tiempos de ${NOMBRE_CENTRO[id]} en la OF ${of.codigo}`}
+          ancho={ANCHO_MATERIAL}
+          alto={400}
+          claseContenedor="col-span-2"
+          claseBoton="block w-full min-w-0 cursor-default truncate rounded text-left text-text-muted hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--hero-anillo)]"
+          contenido={
+            <>
+              <CabeceraVentana titulo={NOMBRE_CENTRO[id]} nota={of.tiempoImputadoMin > 0 ? fmtMin(of.tiempoImputadoMin) : undefined} claseNota={`font-mono tabular-nums ${tono.texto}`} />
+              {tareas.length ? detalle : <p className="text-text-muted">Sin tareas en RPS.</p>}
+            </>
+          }
         >
-        <span className="col-span-2 min-w-0 cursor-help truncate text-text-muted">
           {conAlgo.length === 0 ? (
             <>
               <span className="font-semibold">Sin fichajes</span>
@@ -387,8 +428,7 @@ function FilasCentro({ of, resumido }: { of: HistorialOF; resumido: boolean }) {
               {unaSola && <span> · {unaSola}</span>}
             </>
           )}
-        </span>
-        </Pista>
+        </PanelAlPasar>
         <span className={`text-right font-mono tabular-nums ${CELDA_RAYA} ${of.tiempoImputadoMin > 0 ? `font-semibold ${tono.texto}` : "text-text-muted"}`}>
           {of.tiempoImputadoMin > 0 ? fmtMin(of.tiempoImputadoMin) : "—"}
         </span>
@@ -504,12 +544,15 @@ function Materiales({
   reservas,
   onReintentarGastado,
   conGastado = true,
+  conNotas = true,
   className = "mt-1",
 }: {
   of: HistorialOF;
   comprasOF?: CompraOF[];
   reservas?: ReservasPedido | null;
   className?: string;
+  /** En la ficha, las notas de Producción ya van en la cabecera. */
+  conNotas?: boolean;
   /** El botón de Gastado. Desde el 30/11/2026 lo llevan la ficha y el
    *  desplegable de la lista del Historial; no la casa de Dirección. */
   conGastado?: boolean;
@@ -534,7 +577,7 @@ function Materiales({
       )}
       {comprasOF && comprasOF.length > 0 && <ComprasHistorico of={of.codigo} compras={comprasOF} />}
       {conGastado && <MaterialGastado of={of.codigo} lineas={gastadoOF} onReintentar={onReintentarGastado} />}
-      {of.notasProduccion && <NotasProduccion of={of.codigo} texto={of.notasProduccion} />}
+      {conNotas && of.notasProduccion && <NotasProduccion of={of.codigo} texto={of.notasProduccion} />}
     </div>
   );
 }
@@ -548,27 +591,16 @@ function MaterialHistorico({
   reservados: MaterialOF[];
   resto: MaterialOF[];
 }) {
-  const { anclaje, alternar, cerrar } = useVentanaAnclada();
   const total = reservados.length + resto.length;
   const conReserva = reservados.length > 0;
   return (
-    <>
-      <button
-        type="button"
-        onClick={(e) => alternar(e.currentTarget)}
-        aria-expanded={anclaje !== null}
-        aria-haspopup="dialog"
-        title="Material asignado en la OF. Se marca el que sigue reservado en RPS; la reserva se borra al consumir el material."
-        className={`${BOTON_DETALLE} ${conReserva ? "text-teal-700 dark:text-teal-300" : "text-text-muted"}`}
-      >
-        <IconoMaterial />
-        Asignado
-        <span className="rounded-full bg-text-muted/15 px-1.5 text-[10px] font-bold text-text ring-1 ring-border-strong">
-          {total}
-        </span>
-      </button>
-      {anclaje && (
-        <VentanaAnclada anclaje={anclaje} onCerrar={cerrar} etiqueta={`Material de la OF ${of}`}>
+    <PanelAlPasar
+      etiqueta={`Material de la OF ${of}`}
+      ancho={ANCHO_MATERIAL}
+      alto={400}
+      claseBoton={`${BOTON_DETALLE} ${conReserva ? "text-teal-700 dark:text-teal-300" : "text-text-muted"}`}
+      contenido={
+        <>
           <CabeceraVentana
             titulo="Asignado en la OF"
             cuantos={total}
@@ -607,9 +639,15 @@ function MaterialHistorico({
               </li>
             ))}
           </ul>
-        </VentanaAnclada>
-      )}
-    </>
+        </>
+      }
+    >
+      <IconoMaterial />
+      Asignado
+      <span className="rounded-full bg-text-muted/15 px-1.5 text-[10px] font-bold text-text ring-1 ring-border-strong">
+        {total}
+      </span>
+    </PanelAlPasar>
   );
 }
 
@@ -632,9 +670,7 @@ function ReservadoHistorico({
   lineas: ReservaVista[];
   registroDesde: string | null;
 }) {
-  const { anclaje, alternar, cerrar } = useVentanaAnclada();
   const vivas = lineas.filter((l) => l.hasta === null).length;
-  const desde = lineas.reduce<string | null>((min, l) => (!min || l.desde < min ? l.desde : min), null);
   const nota =
     lineas.length === 0
       ? "No consta"
@@ -642,23 +678,13 @@ function ReservadoHistorico({
         ? `${vivas} sigue${vivas === 1 ? "" : "n"} reservado${vivas === 1 ? "" : "s"}`
         : "Ya no queda reserva";
   return (
-    <>
-      <button
-        type="button"
-        onClick={(e) => alternar(e.currentTarget)}
-        aria-expanded={anclaje !== null}
-        aria-haspopup="dialog"
-        title={`Material que se vio reservado en RPS para esta OF${desde ? `, desde el ${diaMadrid(desde)}` : ""}. ${nota}.`}
-        className={`${BOTON_DETALLE} ${vivas > 0 ? "text-teal-700 dark:text-teal-300" : "text-text-muted"}`}
-      >
-        <IconoCandado className="size-3.5" />
-        Reservado
-        <span className="rounded-full bg-text-muted/15 px-1.5 text-[10px] font-bold text-text ring-1 ring-border-strong">
-          {lineas.length}
-        </span>
-      </button>
-      {anclaje && (
-        <VentanaAnclada anclaje={anclaje} onCerrar={cerrar} etiqueta={`Material reservado de la OF ${of}`}>
+    <PanelAlPasar
+      etiqueta={`Material reservado de la OF ${of}`}
+      ancho={ANCHO_MATERIAL}
+      alto={400}
+      claseBoton={`${BOTON_DETALLE} ${vivas > 0 ? "text-teal-700 dark:text-teal-300" : "text-text-muted"}`}
+      contenido={
+        <>
           <CabeceraVentana
             titulo="Reservado en el almacén"
             cuantos={lineas.length}
@@ -699,9 +725,15 @@ function ReservadoHistorico({
               ))}
             </ul>
           )}
-        </VentanaAnclada>
-      )}
-    </>
+        </>
+      }
+    >
+      <IconoCandado className="size-3.5" />
+      Reservado
+      <span className="rounded-full bg-text-muted/15 px-1.5 text-[10px] font-bold text-text ring-1 ring-border-strong">
+        {lineas.length}
+      </span>
+    </PanelAlPasar>
   );
 }
 
@@ -711,7 +743,6 @@ function ReservadoHistorico({
  *  rojo si algo sigue sin llegar con la fecha pasada, ámbar si sigue sin
  *  llegar, apagado si todo llegó. */
 function ComprasHistorico({ of, compras }: { of: string; compras: CompraOF[] }) {
-  const { anclaje, alternar, cerrar } = useVentanaAnclada();
   const hoy = hoyISO();
   const pendientes = compras.filter((c) => c.recibida < c.pedida);
   const tarde = pendientes.filter((c) => c.estimada && c.estimada < hoy).length;
@@ -720,29 +751,19 @@ function ComprasHistorico({ of, compras }: { of: string; compras: CompraOF[] }) 
       ? "Todo recibido"
       : `${pendientes.length} sin llegar${tarde > 0 ? `, ${tarde} con la fecha pasada` : ""}`;
   return (
-    <>
-      <button
-        type="button"
-        onClick={(e) => alternar(e.currentTarget)}
-        aria-expanded={anclaje !== null}
-        aria-haspopup="dialog"
-        title={`Lo que Compras pidió para esta OF. ${nota}.`}
-        className={`${BOTON_DETALLE} ${
+    <PanelAlPasar
+      etiqueta={`Compras de la OF ${of}`}
+      ancho={ANCHO_MATERIAL}
+      alto={400}
+      claseBoton={`${BOTON_DETALLE} ${
           tarde > 0
             ? "text-red-700 dark:text-red-300"
             : pendientes.length > 0
               ? "text-amber-700 dark:text-amber-300"
               : "text-text-muted"
         }`}
-      >
-        <IconoCaja />
-        Compras
-        <span className="rounded-full bg-text-muted/15 px-1.5 text-[10px] font-bold text-text ring-1 ring-border-strong">
-          {compras.length}
-        </span>
-      </button>
-      {anclaje && (
-        <VentanaAnclada anclaje={anclaje} onCerrar={cerrar} etiqueta={`Compras de la OF ${of}`}>
+      contenido={
+        <>
           <CabeceraVentana
             titulo="Pedido por Compras"
             cuantos={compras.length}
@@ -756,9 +777,15 @@ function ComprasHistorico({ of, compras }: { of: string; compras: CompraOF[] }) 
             }
           />
           <ListaCompras compras={compras} hoy={hoy} />
-        </VentanaAnclada>
-      )}
-    </>
+        </>
+      }
+    >
+      <IconoCaja />
+      Compras
+      <span className="rounded-full bg-text-muted/15 px-1.5 text-[10px] font-bold text-text ring-1 ring-border-strong">
+        {compras.length}
+      </span>
+    </PanelAlPasar>
   );
 }
 
@@ -775,7 +802,6 @@ function MaterialGastado({
   lineas: MaterialGastadoOF[] | null | undefined;
   onReintentar?: () => void;
 }) {
-  const { anclaje, alternar, cerrar } = useVentanaAnclada();
   const cargando = lineas === undefined;
   const error = lineas === null;
   const n = lineas?.length ?? 0;
@@ -784,32 +810,15 @@ function MaterialGastado({
     null,
   );
   return (
-    <>
-      <button
-        type="button"
-        onClick={(e) => alternar(e.currentTarget)}
-        aria-expanded={anclaje !== null}
-        aria-haspopup="dialog"
-        title="Material que salió del almacén para esta OF, según RPS."
-        // Sin salidas (o sin saberlo aún), texto apagado y no un botón con un
-        // 0: ocupaba lo mismo que un «Gastado 10» sin decir nada (Iván,
-        // 01/12/2026). Sigue abriendo la ventana que lo explica.
-        className={n > 0
-          ? `${BOTON_DETALLE} text-teal-700 dark:text-teal-300`
-          : "inline-flex items-center gap-1 rounded px-1.5 py-1 text-[11px] text-text-muted hover:text-text hover:underline"}
-      >
-        <IconoSalida />
-        {n > 0 ? (
-          <>
-            Gastado
-            <span className="rounded-full bg-text-muted/15 px-1.5 text-[10px] font-bold text-text ring-1 ring-border-strong">
-              {n}
-            </span>
-          </>
-        ) : cargando ? "Gastado…" : error ? "Gastado: sin respuesta" : "Sin salidas"}
-      </button>
-      {anclaje && (
-        <VentanaAnclada anclaje={anclaje} onCerrar={cerrar} etiqueta={`Material gastado de la OF ${of}`}>
+    <PanelAlPasar
+      etiqueta={`Material gastado de la OF ${of}`}
+      ancho={ANCHO_MATERIAL}
+      alto={400}
+      // Sin salidas, la misma caja que los demás, apagada y sin número (Iván,
+      // 01/12/2026: primero en texto suelto; al lado de los botones, desigual).
+      claseBoton={`${BOTON_DETALLE} ${n > 0 ? "text-teal-700 dark:text-teal-300" : "text-text-muted"}`}
+      contenido={
+        <>
           <CabeceraVentana
             titulo="Salido del almacén"
             cuantos={cargando ? undefined : n}
@@ -852,37 +861,38 @@ function MaterialGastado({
               ))}
             </ul>
           )}
-        </VentanaAnclada>
-      )}
-    </>
+        </>
+      }
+    >
+      <IconoSalida />
+      {n > 0 ? (
+        <>
+          Gastado
+          <span className="rounded-full bg-text-muted/15 px-1.5 text-[10px] font-bold text-text ring-1 ring-border-strong">
+            {n}
+          </span>
+        </>
+      ) : cargando ? "Gastado…" : error ? "Gastado: sin respuesta" : "Sin salidas"}
+    </PanelAlPasar>
   );
 }
 
 function NotasProduccion({ of, texto }: { of: string; texto: string }) {
-  const { anclaje, alternar, cerrar } = useVentanaAnclada();
   return (
-    <>
-      <button
-        type="button"
-        onClick={(e) => alternar(e.currentTarget)}
-        aria-expanded={anclaje !== null}
-        aria-haspopup="dialog"
-        title="Nota que Producción dejó escrita en la OF."
-        className={`${BOTON_DETALLE} text-text-muted`}
-      >
-        <IconoAviso />
-        Notas de Producción
-      </button>
-      {anclaje && (
-        <VentanaAnclada
-          anclaje={anclaje}
-          onCerrar={cerrar}
-          etiqueta={`Notas de Producción de la OF ${of}`}
-        >
+    <PanelAlPasar
+      etiqueta={`Notas de Producción de la OF ${of}`}
+      ancho={ANCHO_MATERIAL}
+      alto={400}
+      claseBoton={`${BOTON_DETALLE} text-text-muted`}
+      contenido={
+        <>
           <CabeceraVentana titulo="Notas de Producción" />
           <p className="whitespace-pre-line">{texto}</p>
-        </VentanaAnclada>
-      )}
-    </>
+        </>
+      }
+    >
+      <IconoAviso />
+      Notas de Producción
+    </PanelAlPasar>
   );
 }

@@ -59,8 +59,11 @@ export function VentanaAnclada({
   etiqueta,
   ancho = 288,
   alto = 400,
+  id,
   children,
 }: {
+  /** Para el `aria-controls` del botón que la abre. */
+  id?: string;
   anclaje: Anclaje;
   onCerrar: () => void;
   /** Nombre para el lector de pantalla ("Material de la OF 0230706"). */
@@ -104,6 +107,9 @@ export function VentanaAnclada({
     function onMover(e?: Event) {
       const donde = e?.target;
       if (donde instanceof Node && ref.current?.contains(donde)) return;
+      // Lo que se desplaza no lleva el botón dentro (el parte de al lado): la
+      // ventana sigue en su sitio.
+      if (donde instanceof Node && !donde.contains(disparador)) return;
       alCerrar();
     }
     window.addEventListener("resize", onMover);
@@ -112,7 +118,7 @@ export function VentanaAnclada({
       window.removeEventListener("resize", onMover);
       window.removeEventListener("scroll", onMover, true);
     };
-  }, []);
+  }, [disparador]);
 
   const ventana = ventanaActual();
   if (!ventana) return null;
@@ -151,10 +157,11 @@ export function VentanaAnclada({
   return (
     <div
       ref={ref}
+      id={id}
       popover="auto"
       role="dialog"
       aria-label={etiqueta}
-      className="ventana-3d scroll-thin m-0 overflow-y-auto rounded-xl p-2.5 text-[11px] text-text"
+      className="ventana-3d scroll-thin m-0 overflow-y-auto rounded-xl p-2.5 text-[11px] text-text outline-1 outline-border-strong"
       style={{
         left: px(sitio.left),
         right: px(sitio.right),

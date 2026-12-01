@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffectEvent, useId, useLayoutEffect, useRef, type ReactNode } from "react";
-import { GrupoAcordeon, useElementoAcordeon } from "./Acordeon";
-import { AcentoBloque } from "./AcentoBloque";
+import { useEffectEvent, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { GrupoAcordeon } from "./Acordeon";
+import { AvisosEnUnaLinea, TextoEnUnaLinea } from "./PanelAlPasar";
 import type { Prioridad } from "@/lib/types";
 import { PRIORIDAD } from "@/lib/estado";
-import { FamiliaTag } from "./FamiliaTag";
+import { FamiliaIcon, FamiliaTag } from "./FamiliaTag";
+import { familiaMeta } from "@/lib/familia";
 import { negocioAparte } from "@/lib/negocio";
 
 // ─── El marco de las dos fichas del pedido ───────────────────────────────────
@@ -138,7 +139,7 @@ export function MarcoFicha({
             botón de Plantear o Revisar se veía metido hacia dentro (Iván,
             27/10/2026). Solo el código y el cliente le dejan sitio (pr-10 en
             CabeceraFicha). */}
-        <header className="relative flex items-start gap-3 p-4 pb-2 bajo:px-3 bajo:pt-2 bajo:pb-1">
+        <header className="relative flex items-start gap-3 p-4 pb-1 bajo:px-3 bajo:pt-2 bajo:pb-1">
           {cabecera}
           <button
             ref={botonCerrar}
@@ -152,7 +153,7 @@ export function MarcoFicha({
           </button>
         </header>
 
-        <div className="pedido-contenido scroll-thin min-h-0 flex-1 overflow-y-auto p-4 bajo:px-3 bajo:pt-2">
+        <div className="pedido-contenido scroll-thin min-h-0 flex-1 overflow-y-auto p-4 pt-1.5 pr-1.5 [scrollbar-gutter:stable] bajo:pl-3 bajo:pr-0.5 bajo:pt-2">
           <GrupoAcordeon tipo="bloques">
             <GrupoAcordeon tipo="descripciones">{children}</GrupoAcordeon>
           </GrupoAcordeon>
@@ -167,6 +168,94 @@ export function MarcoFicha({
 
       {encima}
     </dialog>
+  );
+}
+
+/** La urgencia, el cliente y las familias, a la derecha del código (Iván,
+ *  01/12/2026). Si no cabe todo, primero las familias se quedan en su icono y,
+ *  si aún falta, «P3 Urgente» en «P3»: el sitio es para el cliente. Se mide con
+ *  copias que no se ven: medir lo pintado dependería de lo recién decidido. */
+function IdentidadFicha({
+  cliente,
+  negocio,
+  familias,
+  prioridad,
+}: {
+  cliente: string;
+  negocio: string | null;
+  familias: readonly string[];
+  prioridad?: Prioridad;
+}) {
+  const caja = useRef<HTMLDivElement>(null);
+  const entera = useRef<HTMLDivElement>(null);
+  const conIconos = useRef<HTMLDivElement>(null);
+  /** 0: todo; 1: familias en icono; 2: además, «P3» a secas. */
+  const [nivel, setNivel] = useState<0 | 1 | 2>(0);
+  useLayoutEffect(() => {
+    const c = caja.current;
+    const a = entera.current;
+    const b = conIconos.current;
+    if (!c || !a || !b) return;
+    const medir = () => setNivel(a.offsetWidth <= c.clientWidth ? 0 : b.offsetWidth <= c.clientWidth ? 1 : 2);
+    medir();
+    const observador = new ResizeObserver(medir);
+    for (const el of [c, a, b]) observador.observe(el);
+    return () => observador.disconnect();
+  }, []);
+  // Solo la urgente, como en la bandeja: la normal salía en todos los pedidos
+  // y dejaba de destacar justo cuando corría prisa.
+  const urgencia = (corta: boolean) =>
+    prioridad === 3 && (
+      <span
+        className="shrink-0 whitespace-nowrap rounded-md px-1.5 py-0.5 text-[10px] font-bold"
+        style={{ background: PRIORIDAD[prioridad].color, color: PRIORIDAD[prioridad].tinta }}
+        title={`Prioridad ${PRIORIDAD[prioridad].label}`}
+      >
+        P{prioridad}
+        {corta ? <span className="sr-only"> {PRIORIDAD[prioridad].label}</span> : ` ${PRIORIDAD[prioridad].label}`}
+      </span>
+    );
+  const raya = <span aria-hidden="true" className="mx-1 h-4 w-px shrink-0 bg-border-strong" />;
+  const nombre = (
+    <>
+      <span className="font-semibold text-text">{cliente}</span>
+      {negocio && <span className="text-text-muted"> · {negocio}</span>}
+    </>
+  );
+  const deFamilia = (iconos: boolean) =>
+    familias.length > 0 && (
+      <span className="flex shrink-0 items-center gap-1">
+        {familias.map((f) =>
+          iconos ? (
+            <span key={f} role="img" aria-label={familiaMeta(f).label} title={familiaMeta(f).label} className="inline-flex">
+              <FamiliaIcon familia={f} className="size-4" />
+            </span>
+          ) : (
+            <FamiliaTag key={f} familia={f} />
+          ),
+        )}
+      </span>
+    );
+  const copia = "pointer-events-none invisible absolute left-0 top-0 flex w-max items-center gap-2 whitespace-nowrap";
+  return (
+    <div ref={caja} className="relative flex min-w-0 flex-1 items-center gap-2 overflow-hidden text-sm">
+      {urgencia(nivel === 2)}
+      {raya}
+      <p className="min-w-0 truncate" title={negocio ? `${cliente} · ${negocio}` : cliente}>{nombre}</p>
+      {deFamilia(nivel > 0)}
+      <div ref={entera} aria-hidden="true" className={copia}>
+        {urgencia(false)}
+        {raya}
+        <span>{nombre}</span>
+        {deFamilia(false)}
+      </div>
+      <div ref={conIconos} aria-hidden="true" className={copia}>
+        {urgencia(false)}
+        {raya}
+        <span>{nombre}</span>
+        {deFamilia(true)}
+      </div>
+    </div>
   );
 }
 
@@ -186,105 +275,78 @@ export function CabeceraFicha({
   negocio,
   datos = [],
   familias = [],
-  extra,
   acciones,
+  comentario,
+  avisos = null,
 }: {
   codigo: string;
   prioridad?: Prioridad;
   cliente?: string | null;
   negocio?: string | null;
-  /** Ya escritos ("4 piezas", "Madrid"): quien los pinta sabe pluralizar.
-   *  Con `k`, el nombre del dato sale al pasar el ratón y en el lector. */
-  datos?: readonly (string | { k: string; v: string })[];
+  /** Rótulo corto encima y valor debajo («Entrega» / «Madrid»). */
+  datos?: readonly { k: string; v: ReactNode; aLaDerecha?: boolean }[];
   familias?: readonly string[];
-  /** A la derecha de los datos: en Pendientes, el autor del pedido. Vivía en el
-   *  cuerpo, entre las notas y las OF; aquí está siempre a la vista, que es
-   *  donde se busca "de quién es esto". */
-  extra?: ReactNode;
-  /** En la fila del código, a la izquierda de la ✕: los atajos del Historial,
-   *  que no tienen autor que enseñar y así no gastan una línea (08/11/2026). */
+  /** Los atajos (Plantear, Abrir, Pedir visita), en el bloque de datos. */
   acciones?: ReactNode;
+  /** Lo que apuntó el comercial. En la cabecera y en UNA línea (Iván,
+   *  01/12/2026): casi siempre es el mismo texto legal, pero a veces trae lo
+   *  que no es de siempre («NO INCLUYE INSTALACIÓN ELÉCTRICA») y debajo de las
+   *  OF quedaba enterrado. Aquí se ve también al bajar. */
+  comentario?: string | null;
+  /** Lo que escribió Producción en las OF, junto (ver `juntarAvisos`). */
+  avisos?: { linea: string; completo: string } | null;
 }) {
+  const conComentarios = avisos !== null || !!comentario?.trim();
   return (
+    // QUIÉN ES, y debajo SUS DATOS en un bloque como los del cuerpo (Iván,
+    // 01/12/2026). Eran cuatro líneas sueltas sobre el gris, todas del mismo
+    // peso, con los datos en ristra («1 pieza · ARZUA · Lonas») sin decir qué
+    // era cada uno.
     <div className="min-w-0 flex-1">
       <div className="flex items-center gap-2 pr-10">
         <h2 className="shrink-0 font-mono text-lg font-bold text-text bajo:text-base">{codigo}</h2>
-        {/* Solo la urgente, como en la bandeja: la normal salía en todos los
-            pedidos y dejaba de destacar justo cuando corría prisa. */}
-        {prioridad === 3 && (
-          <span
-            className="shrink-0 whitespace-nowrap rounded-md px-1.5 py-0.5 text-[10px] font-bold"
-            style={{ background: PRIORIDAD[prioridad].color, color: PRIORIDAD[prioridad].tinta }}
-            title={`Prioridad ${PRIORIDAD[prioridad].label}`}
-          >
-            P{prioridad} {PRIORIDAD[prioridad].label}
-          </span>
-        )}
-        {acciones && <div className="ml-auto shrink-0">{acciones}</div>}
+        <IdentidadFicha
+          key={codigo}
+          cliente={cliente || "—"}
+          negocio={negocioAparte(cliente, negocio)}
+          familias={familias}
+          prioridad={prioridad}
+        />
       </div>
-      {/* Tres líneas y no cuatro (Iván, 08/11/2026): el código con los
-          atajos y la ✕; el cliente; y los datos con, a su derecha, lo de
-          `extra` (el autor en el tablero). Antes el autor tenía línea propia y
-          en el Historial los datos iban en el cuerpo, separados de la
-          cabecera. Con el panel en su mínimo (512 px) el autor baja solo a la
-          línea siguiente si no cabe: `flex-wrap`. */}
-      <p className="truncate pr-10 text-sm text-text-muted">
-        {cliente || "—"}
-        {negocioAparte(cliente, negocio) && (
-          <span className="font-semibold text-text"> · {negocioAparte(cliente, negocio)}</span>
-        )}
-      </p>
-      {(datos.length > 0 || familias.length > 0 || extra) && (
-        <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
-          {(datos.length > 0 || familias.length > 0) && (
-            <div className="min-w-0 overflow-hidden">
-              <dl className={FILA_CON_PUNTOS}>
-                {datos.map((d, i) => {
-                  // Por índice y no por el texto: dos datos ya formateados
-                  // podrían coincidir. El orden lo fija quien llama.
-                  const { k, v } = typeof d === "string" ? { k: null, v: d } : d;
-                  return (
-                    <div key={i} className={`flex items-center ${PUNTO}`}>
-                      {k && <dt className="sr-only">{k}</dt>}
-                      <dd className="font-medium text-text" title={k ?? undefined}>{v}</dd>
-                    </div>
-                  );
-                })}
-                {familias.length > 0 && (
-                  <div className={`flex items-center ${PUNTO}`}>
-                    <dt className="sr-only">Familias</dt>
-                    <dd className="flex flex-wrap gap-1">
-                      {familias.map((f) => <FamiliaTag key={f} familia={f} />)}
-                    </dd>
-                  </div>
-                )}
-              </dl>
+      {(datos.length > 0 || conComentarios || acciones) && (
+        <div className="bloque-3d mt-2.5 rounded-xl px-3 py-2 bajo:mt-1.5 bajo:py-1.5">
+          {/* Los botones, a la derecha de los datos; si no caben, debajo. Junto
+              al código no le dejaban sitio al nombre. */}
+          <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-1.5">
+          {datos.length > 0 && (
+            <dl className="flex min-w-0 flex-auto gap-x-5">
+              {datos.map(({ k, v, aLaDerecha }) => (
+                // Solo cede la población, que es lo único largo.
+                <div key={k} className={`min-w-0 ${k === "Entrega" ? "" : "shrink-0"} ${aLaDerecha ? "ml-auto" : ""}`}>
+                  <dt className="text-[10px] font-semibold uppercase tracking-wide text-text-muted">{k}</dt>
+                  <dd
+                    className="m-0 flex h-5 min-w-0 items-center text-xs font-semibold text-text"
+                    title={typeof v === "string" ? v : undefined}
+                  >
+                    {typeof v === "string" ? <span className="truncate">{v}</span> : v}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          )}
+          {acciones && <div className="ml-auto shrink-0">{acciones}</div>}
+          </div>
+          {conComentarios && (
+            <div className={datos.length > 0 || acciones ? "mt-1.5 border-t border-border pt-1" : ""}>
+              {avisos && <AvisosEnUnaLinea key={`avisos:${codigo}`} avisos={avisos} />}
+              {comentario?.trim() && (
+                <TextoEnUnaLinea key={codigo} rotulo="Comercial:" texto={comentario} etiqueta="Comentario del comercial" />
+              )}
             </div>
           )}
-          {extra && <div className="ml-auto">{extra}</div>}
         </div>
       )}
     </div>
-  );
-}
-
-/** Datos seguidos con un "·" entre ellos que NO se queda suelto al partirse
- *  la línea. Cada dato lleva su punto DELANTE (`PUNTO`) y la fila se corre
- *  12 px a la izquierda dentro de una caja que recorta (`overflow-hidden` en
- *  quien la envuelve): el punto del primero de CADA línea cae en ese margen y
- *  no se ve. Con el punto como elemento aparte, al partirse la línea bajaba
- *  al principio de la siguiente ("· Toldos · Otro"). */
-const FILA_CON_PUNTOS = "-ml-3 flex flex-wrap items-center gap-y-1";
-const PUNTO = "before:w-3 before:shrink-0 before:text-center before:text-text-muted before:content-['·']";
-
-/** Caja con rótulo del cuerpo de la ficha (el comentario del pedido). Mismo
- *  borde y fondo que documentos, notas y el resto de bloques. */
-export function BloqueFicha({ titulo, children }: { titulo: string; children: ReactNode }) {
-  return (
-    <section className="bloque-3d mb-4 rounded-xl p-3">
-      <h3 data-bloque="comentario" className={`cabecera-bloque mb-1.5 flex items-center gap-2 ${TITULO_BLOQUE}`}><AcentoBloque tipo="comentario" />{titulo}</h3>
-      {children}
-    </section>
   );
 }
 
@@ -293,32 +355,3 @@ export function BloqueFicha({ titulo, children }: { titulo: string; children: Re
  *  mismo panel (10 px en mayúsculas, 12 px en mayúsculas, 12 px en minúsculas
  *  y uno suelto sin caja), y los bloques no parecían piezas del mismo juego. */
 export const TITULO_BLOQUE = "text-[11px] font-semibold uppercase tracking-wide text-text";
-
-/** El comentario de venta, plegado a dos líneas. Casi siempre es el mismo
- *  texto legal de TGM (ocho líneas sobre la lona y la estructura del cliente)
- *  y ocupaba lo alto de la ficha, empujando abajo las OF, que es donde se
- *  trabaja. Lo que no es de siempre —"NO INCLUYE INSTALACIÓN ELÉCTRICA"— suele
- *  ir al principio y se sigue leyendo sin desplegar. */
-export function ComentarioPedido({ texto }: { texto: string }) {
-  const id = useId();
-  const { abierto, alternar } = useElementoAcordeon("bloques");
-  const largo = texto.length > 160 || texto.includes("\n");
-  return (
-    <BloqueFicha titulo="Comentario del pedido">
-      <p id={id} className={`whitespace-pre-line text-[11px] leading-snug text-text ${abierto || !largo ? "" : "line-clamp-2"}`}>
-        {texto}
-      </p>
-      {largo && (
-        <button
-          type="button"
-          onClick={alternar}
-          aria-expanded={abierto}
-          aria-controls={id}
-          className="mt-1 text-[11px] font-semibold text-brand-800 hover:underline dark:text-brand-300"
-        >
-          {abierto ? "Ver menos" : "Ver más"}
-        </button>
-      )}
-    </BloqueFicha>
-  );
-}

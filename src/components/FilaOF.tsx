@@ -9,7 +9,7 @@ import { relativoA, type TonoFecha } from "@/lib/fechas";
 import { correccionDe } from "@/lib/devolucion";
 import { FamiliaIcon } from "./FamiliaTag";
 import { LiveDot } from "./LiveBadge";
-import { BotonDescripcion, TextoDescripcion, useDescripcion } from "./DetalleVenta";
+import { DetalleVenta } from "./DetalleVenta";
 import { MaterialCelda } from "./MaterialChip";
 import { NotaDevolucion } from "./NotaDevolucion";
 
@@ -145,7 +145,6 @@ function FilaDeOF({
   const turno = turnoDeOF(of);
   const total = tiempoTotalOF(of);
   const correccion = conDevolucion ? correccionDe(of) : null;
-  const descripcion = useDescripcion();
   return (
     <div className="col-span-full grid grid-cols-subgrid items-center gap-y-1 border-b border-border py-1.5 last:border-b-0">
       <span className="flex items-center gap-1.5 whitespace-nowrap">
@@ -170,7 +169,7 @@ function FilaDeOF({
         {of.piezas > 1 && <span className="shrink-0 text-text-muted">· {of.piezas} pzs</span>}
         {/* «Descripción» justo detrás del nombre (Iván, 30/11/2026): en su
             propia columna quedaba lejos de lo que describe. */}
-        {of.detalleVenta && <BotonDescripcion {...descripcion} />}
+        {of.detalleVenta && <DetalleVenta texto={of.detalleVenta} enFila sinCaja />}
         {of.ajenaOT && (
           <span
             className="shrink-0 rounded bg-surface-2 px-1.5 py-0.5 text-[10px] font-bold uppercase text-text-muted ring-1 ring-border"
@@ -220,15 +219,6 @@ function FilaDeOF({
             tocado. */}
         {total <= 0 ? "—" : total < 1 ? "<1m" : fmtMinEnteros(total)}
       </span>
-      {/* Lo que se vendió, abierto: en un renglón entero debajo de la fila. */}
-      {of.detalleVenta && (
-        <TextoDescripcion
-          id={descripcion.id}
-          abierto={descripcion.abierto}
-          texto={of.detalleVenta}
-          className={descripcion.abierto ? "col-span-full max-w-[100ch]" : "hidden"}
-        />
-      )}
       {/* «Qué corregir», para leer, en la OF devuelta (30/11/2026). */}
       {correccion && (
         <div className="col-span-full max-w-[80ch]">

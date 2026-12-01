@@ -26,11 +26,10 @@ const enMinutos = fmtMinEnteros;
 // total en el color de cada fase (verde el planteo, morado la revisión) contra
 // el estimado, y la tabla por persona sale en la pista.
 
-// Colores fijos para dentro del globo: la pista es oscura en los dos temas, y
-// los de `ROL[…].texto` en claro (esmeralda 800, violeta 700) no se leían.
+// El color de cada fase dentro de la ventana, el mismo que en la cabecera.
 const EN_GLOBO: Record<Rol, string> = {
-  plantear: "text-emerald-300",
-  revisar: "text-violet-300",
+  plantear: "text-emerald-800 dark:text-emerald-300",
+  revisar: "text-violet-700 dark:text-violet-300",
 };
 
 interface Fila {
@@ -98,7 +97,7 @@ function Tabla({
   estimadoMin: number;
 }) {
   return (
-    <div className="mt-1 w-72 text-[11px]">
+    <div className="w-72 text-[11px]">
       {gente.length === 0 ? (
         <p className="opacity-70">Todavía no se ha fichado nada en la web.</p>
       ) : (
@@ -114,7 +113,7 @@ function Tabla({
                 {f.op ? (
                   <OpDot color={f.op.color} iniciales={f.op.iniciales} />
                 ) : (
-                  <span className="size-4.5 shrink-0 rounded-full ring-1 ring-inset ring-white/30" />
+                  <span className="size-4.5 shrink-0 rounded-full ring-1 ring-inset ring-border-strong" />
                 )}
                 <span className="min-w-0 flex-1 truncate">{f.op?.nombre ?? "Nombre no disponible"}</span>
                 <Celda min={f.planteoMin} vivo={f.vivo?.rol === "plantear" ? f.vivo : undefined} />
@@ -125,7 +124,7 @@ function Tabla({
           {/* La suma de cada columna, solo con más de una persona: con una,
               es su misma fila. */}
           {gente.length > 1 && (
-            <div className="mt-1 flex items-center gap-2 border-t border-white/15 pt-1 font-semibold">
+            <div className="mt-1 flex items-center gap-2 border-t border-border pt-1 font-semibold">
               <span className="flex-1 opacity-70">Total</span>
               <span className="w-16 text-right tabular-nums">{planteo > 0 ? enMinutos(planteo) : "—"}</span>
               {conRevision && (

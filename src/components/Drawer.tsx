@@ -47,7 +47,8 @@ import { ofDeTaller, ofsFueraVisibles, pedidoListoParaPasar, puedePasarAProducci
 import { puedeDarPorTerminadas } from "@/lib/paso-parcial";
 import { accionOcultaSinRevision, ofsParaImpreso } from "@/lib/impreso";
 import { MaterialChip } from "./MaterialChip";
-import { CabeceraFicha, ComentarioPedido, MarcoFicha, TITULO_BLOQUE } from "./MarcoFicha";
+import { juntarAvisos } from "@/lib/avisos-produccion";
+import { CabeceraFicha, MarcoFicha, TITULO_BLOQUE } from "./MarcoFicha";
 import { TiempoOF } from "./TiempoOF";
 import { LineaTiempoPedido } from "./LineaTiempoPedido";
 import { NotasPedido } from "./NotasPedido";
@@ -56,7 +57,7 @@ import { AvisoParteNuevo } from "./AvisoParteNuevo";
 import { botonPlantear } from "@/lib/herramientas";
 import { MenuAccionesOF } from "./MenuAccionesOF";
 import { tintaSobre } from "@/lib/tinta";
-import { IconoAviso, IconoCaja, IconoEtiqueta, IconoFabrica } from "./Iconos";
+import { IconoCaja, IconoEtiqueta, IconoFabrica } from "./Iconos";
 import { familiaMeta, subfamiliaAparte } from "@/lib/familia";
 import { Pista } from "./Pista";
 import { useSoloLectura } from "./SoloLectura";
@@ -744,20 +745,22 @@ export function Drawer({
         <CabeceraFicha
           codigo={pedido.codigo}
           prioridad={pedido.prioridad}
+          comentario={pedido.comentarioVenta}
+          avisos={juntarAvisos(pedido.ofs.map((o) => ({ codigo: o.codigo, textos: o.avisos })))}
           cliente={pedido.cliente}
           negocio={pedido.negocio}
           datos={[
-            `${piezasTotal(pedido)} ${piezasTotal(pedido) === 1 ? "pieza" : "piezas"}`,
-            ...(pedido.ciudadEntrega ? [pedido.ciudadEntrega] : []),
-          ]}
-          familias={[...new Set(pedido.ofs.map((o) => o.familia))]}
-          extra={
-            <div className="flex items-center gap-2 text-xs">
+            { k: "Piezas", v: String(piezasTotal(pedido)) },
+            ...(pedido.ciudadEntrega ? [{ k: "Entrega", v: pedido.ciudadEntrega }] : []),
+            {
+              k: "Autor",
+              aLaDerecha: true,
+              v: (
+            <div className="flex min-w-0 items-center gap-2 text-xs">
               {/* En solo lectura se ve QUIÉN lleva el pedido, sin poder
                   cambiarlo: es lo primero que busca Dirección en la ficha. */}
               {soloLectura ? (
                 <>
-                  <span className="font-semibold text-text-muted">Autor</span>
                   <span className="text-text">
                     {pedido.ofs.every((of) => of.autorId === pedido.ofs[0].autorId)
                       ? pedido.ofs[0].autorId
@@ -768,9 +771,6 @@ export function Drawer({
                 </>
               ) : (
                 <>
-                  <span className="font-semibold text-text-muted">Autor</span>
-                  {/* Pegado al rótulo, sin `ml-auto`: al otro lado del panel dejaba
-                      un hueco de 250 px entre "Autor" y el nombre. */}
                   <div>
                     <Select
                       value={
@@ -798,7 +798,10 @@ export function Drawer({
                 </>
               )}
             </div>
-          }
+              ),
+            },
+          ]}
+          familias={[...new Set(pedido.ofs.map((o) => o.familia))]}
           // Abre Planteamientos TGM con ESTE pedido ya buscado, en otra
           // pestaña, y su CAD. En la fila del código, junto a la ✕, igual que
           // en el Historial (Iván, 08/11/2026). De color sólido, a propósito:
@@ -983,7 +986,7 @@ export function Drawer({
 
           {/* EL ORDEN: recorrido, aviso de parte nuevo, notas, documentos y
               tareas (plegados, una línea cada uno), las OF (con Fichar, Revisar,
-              Anular) y el comentario del pedido. Las OF estaban lo último, debajo de ocho
+              Anular). Las OF estaban lo último, debajo de ocho
               líneas de comentario legal, cuatro bloques y el selector de autor:
               para fichar había que bajar siempre. El autor subió a la cabecera. */}
           {/* Encima del hilo, y lo primero que se ve tras el parte: si han
@@ -1519,11 +1522,6 @@ export function Drawer({
           {/* Lo que sirve Almacén sin OF, debajo de las OF. Solo OT. */}
           {seccion.id === "ot" && <HojaAlmacenPedido key={`almacen:${pedido.codigo}`} pedido={pedido.codigo} />}
 
-          {/* Comentario del pedido de venta (condiciones, avisos del comercial).
-              DEBAJO de las OF y de las notas, y plegado: casi siempre es el
-              mismo texto legal de TGM y, arriba del todo, empujaba las OF —que
-              es donde se trabaja— por debajo del pliegue. */}
-          {pedido.comentarioVenta && <ComentarioPedido texto={pedido.comentarioVenta} />}
 
     </MarcoFicha>
   );
@@ -2044,20 +2042,6 @@ function OFRow({
                   Rotulación <b className="font-semibold text-text">{of.rotulacion}</b>
                 </span>
               )}
-            </div>
-          )}
-
-          {of.avisos && of.avisos.length > 0 && (
-            <div className="mt-1.5 space-y-1 recuadro rounded-md px-2.5 py-1.5">
-              <p className="text-[10px] font-semibold uppercase tracking-wide text-indigo-700 dark:text-indigo-300">
-                Avisos de Producción
-              </p>
-              {of.avisos.map((a) => (
-                <p key={a} className="flex items-start gap-1.5 text-[11px] leading-snug text-indigo-800 dark:text-indigo-200">
-                  <IconoAviso className="mt-px size-3.5" />
-                  <span>{a}</span>
-                </p>
-              ))}
             </div>
           )}
 

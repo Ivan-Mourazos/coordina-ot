@@ -7,13 +7,13 @@ test("la cabecera lleva los datos de identidad del pedido, que no se van al baja
   const html = renderToStaticMarkup(
     createElement(CabeceraFicha, {
       codigo: "AR.26.03914", prioridad: 3, cliente: "MAHOU", negocio: "NOVA CAMELIAS",
-      datos: ["4 piezas", "Madrid"], familias: ["toldos", "lona"],
+      datos: [{ k: "Piezas", v: "4" }, { k: "Entrega", v: "Madrid" }], familias: ["toldos", "lona"],
     }),
   );
   expect(html).toContain("AR.26.03914");
   expect(html).toContain("MAHOU");
   expect(html).toContain("NOVA CAMELIAS");
-  expect(html).toContain("4 piezas");
+  expect(html).toContain("Piezas</dt>");
   expect(html).toContain("Madrid");
 });
 
@@ -22,16 +22,17 @@ test("sin datos ni familias no aparece el tercer renglón vacío", () => {
     createElement(CabeceraFicha, { codigo: "AR.26.03914", cliente: "MAHOU" }),
   );
   expect(html).toContain("AR.26.03914");
-  // Ni el separador suelto ni una lista vacía.
-  expect(html).not.toContain("·</span>");
+  // Ni el bloque ni una lista vacía.
+  expect(html).not.toContain("<dl");
+  expect(html).not.toContain("bloque-3d");
 });
 
 test("un pedido sin ciudad de entrega no deja un hueco donde iría", () => {
   const html = renderToStaticMarkup(
     createElement(CabeceraFicha, {
-      codigo: "AR.26.03914", cliente: "MAHOU", datos: ["1 pieza"], familias: [],
+      codigo: "AR.26.03914", cliente: "MAHOU", datos: [{ k: "Piezas", v: "1" }], familias: [],
     }),
   );
-  expect(html).toContain("1 pieza");
-  expect(html).not.toContain("· ·");
+  expect(html).toContain("Piezas</dt>");
+  expect(html).not.toContain("Entrega");
 });

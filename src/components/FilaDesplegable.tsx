@@ -120,16 +120,19 @@ export function FilaDesplegable({
       {(abierta || fichando) && (
         <span
           aria-hidden="true"
-          className={`absolute inset-y-0 left-0 z-10 w-1 ${
+          // Sombra interior con el redondeo de la fila, como el filo de la
+          // urgente cerrada: en una tira recta, las esquinas se la comían y al
+          // abrir se perdía la raya en las curvas (Iván, 01/12/2026).
+          className={`pointer-events-none absolute inset-0 z-10 rounded-[inherit] shadow-[inset_3px_0_0_var(--raya)] ${
             fichando === "plantear"
-              ? "bg-emerald-500"
+              ? "[--raya:var(--color-emerald-500)]"
               : fichando === "revisar"
-                ? "bg-violet-500"
+                ? "[--raya:var(--color-violet-500)]"
                 : // Urgente y abierta: la raya sigue diciendo que es urgente
                   // (30/11/2026); la dorada la tapaba.
                   urgente
-                  ? "bg-red-600"
-                  : "bg-brand-500"
+                  ? "[--raya:var(--color-red-600)]"
+                  : "[--raya:var(--color-brand-500)]"
           }`}
         />
       )}

@@ -57,8 +57,8 @@ test("la fila abierta pinta el detalle y se marca con el acento de marca", () =>
   // el único pedido desplegado (Iván, 15/10/2026). El fondo de la cabecera
   // abierta ya no es crema translúcido (Iván, 15/10/2026), ni el dorado oscuro
   // de después (16/10/2026): es la misma que cerrada (`cabecera-abierta`).
-  expect(html).toContain("bg-brand-500");
-  expect(html).not.toContain("bg-brand-500/10");
+  expect(html).toContain("--color-brand-500");
+  expect(html).not.toContain("--color-brand-500/10");
   expect(html).not.toContain("--fila-abierta");
   expect(html).toContain("cabecera-abierta");
 });
