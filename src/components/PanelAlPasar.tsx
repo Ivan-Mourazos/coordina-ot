@@ -14,11 +14,13 @@ import { CabeceraVentana, VentanaAnclada, type Anclaje } from "./VentanaAnclada"
 // Cómo se comporta:
 // - Ratón encima ~300 ms → se abre. Sin esa espera, recorrer una lista de OF
 //   iba abriendo una tras otra.
-// - Se puede entrar en ella (leer, hacer scroll, seleccionar): la ventana es
-//   hija del contenedor en el DOM, así que pasar del botón a ella no cuenta
-//   como salir. El hueco de 4 px entre los dos lo cubre la espera al cerrar.
-// - Clic → se queda FIJA, para copiar una medida o mirar el parte de al lado
-//   sin aguantar el ratón. Otro clic, clic fuera o Escape la cierran.
+// - Se va en cuanto el ratón sale del botón, sin espera y aunque vaya hacia
+//   ella: abierta al pasar es solo para echar un vistazo. Antes se podía entrar
+//   en ella y parecía que se quedaba sola (Iván, 01/12/2026: «para que se quede
+//   ya está el clic»).
+// - Clic → se queda FIJA, para leer con calma, hacer scroll, copiar una medida
+//   o mirar el parte de al lado sin aguantar el ratón. Otro clic, clic fuera o
+//   Escape la cierran.
 // - Con el teclado (Tab) se abre al llegar; Enter la fija.
 // - No se abre al pasar si hay otro menú desplegado: abrirla lo cerraría.
 
@@ -26,7 +28,6 @@ import { CabeceraVentana, VentanaAnclada, type Anclaje } from "./VentanaAnclada"
 export const ANCHO_MATERIAL = 360;
 
 const ESPERA_ABRIR = 300;
-const ESPERA_CERRAR = 150;
 
 export function PanelAlPasar({
   etiqueta,
@@ -78,14 +79,6 @@ export function PanelAlPasar({
     <span
       ref={contenedor}
       className={`relative inline-flex min-w-0 ${claseContenedor}`}
-      onPointerEnter={(e) => {
-        if (e.pointerType !== "mouse") return;
-        if (anclaje) clearTimeout(temporizador.current);
-        else abrirEn(e.currentTarget.querySelector("button")!, ESPERA_ABRIR);
-      }}
-      onPointerLeave={(e) => {
-        if (e.pointerType === "mouse") cerrarEn(ESPERA_CERRAR);
-      }}
       onBlur={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) cerrarEn(0);
       }}
@@ -96,6 +89,16 @@ export function PanelAlPasar({
         aria-expanded={anclaje !== null}
         aria-controls={id}
         className={claseBoton}
+        onPointerEnter={(e) => {
+          if (e.pointerType !== "mouse") return;
+          if (anclaje) clearTimeout(temporizador.current);
+          else abrirEn(e.currentTarget, ESPERA_ABRIR);
+        }}
+        // En el botón y no en el contenedor: la ventana es hija del contenedor,
+        // y desde allí pasar del botón a ella no contaba como salir.
+        onPointerLeave={(e) => {
+          if (e.pointerType === "mouse") cerrarEn(0);
+        }}
         // Sin esto el navegador toma el clic en el propio botón como un clic
         // FUERA de la ventana y la cierra: abierta al pasar el ratón, pincharla
         // para fijarla la quitaba (Iván, 01/12/2026). «show» sobre una ventana
