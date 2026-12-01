@@ -2576,6 +2576,7 @@ export function Board({
         planteamiento: opciones?.planteamiento,
         notaCorreo: opciones?.notaCorreo,
         impresion: opciones?.impresion,
+        imprimirSolo: opciones?.imprimirSolo,
       });
       if (!guardado) {
         setPasarError("No se ha pasado el pedido. Comprueba que todas sus OF estén listas y vuelve a intentarlo.");
