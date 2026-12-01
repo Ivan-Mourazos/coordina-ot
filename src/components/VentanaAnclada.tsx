@@ -33,9 +33,17 @@ const MARGEN_VENTANA = 8;
 /** Lo mínimo que tiene que quedar debajo del botón para abrir hacia abajo. */
 const MINIMO_ABAJO = 160;
 
-/** Clases del botón que la abre, las mismas en las dos fichas. */
-export const BOTON_DETALLE =
-  "chip-3d inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-semibold";
+/** Clases del botón que la abre, las mismas en todas partes. Sin caja (Iván,
+ *  01/12/2026): con cuatro o cinco píldoras por OF pesaban más que el nombre.
+ *  Tampoco al pasar el ratón: ya sale la ventana. El margen negativo alinea el
+ *  icono con el texto de arriba. */
+const BOTON_DETALLE =
+  "-mx-1.5 inline-flex shrink-0 cursor-pointer whitespace-nowrap items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--hero-anillo)]";
+
+/** El botón de una ventana: en negrita si dentro hay algo, normal y apagado si
+ *  no (Iván, 01/12/2026), para saberlo sin abrirla. `color`, si además avisa. */
+export const botonDetalle = (hay: boolean, color = "text-text") =>
+  `${BOTON_DETALLE} ${hay ? `font-semibold ${color}` : "font-normal text-text-muted hover:text-text"}`;
 
 /** El sitio del botón al abrir y el propio botón (para colgarse de él). */
 export interface Anclaje {

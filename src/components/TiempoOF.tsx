@@ -190,7 +190,7 @@ export function TiempoOF({
       <span
         role="img"
         aria-label={leido}
-        className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-surface-2 px-2 py-0.5 text-[11px] tabular-nums"
+        className="inline-flex shrink-0 cursor-help items-center gap-1 whitespace-nowrap rounded-full bg-surface-2 px-2 py-0.5 text-[11px] tabular-nums"
       >
         {!verPlanteo && !verRevision ? (
           <>

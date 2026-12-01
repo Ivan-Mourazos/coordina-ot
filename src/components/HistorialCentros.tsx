@@ -10,7 +10,7 @@ import { CENTRO_CORTO, CENTRO_TONO, NOMBRE_CENTRO, agruparCentros, agruparPorOF,
 import { DetalleVenta } from "./DetalleVenta";
 import { ANCHO_MATERIAL, PanelAlPasar } from "./PanelAlPasar";
 import {
-  BOTON_DETALLE,
+  botonDetalle,
   CabeceraVentana,
   LINEA,
   LISTA,
@@ -176,6 +176,7 @@ export function OFsEnTarjetas({
   reservas,
   onReintentarGastado,
   enFicha = false,
+  soloTareas = false,
 }: {
   ofs: HistorialOF[];
   seccion: SeccionId;
@@ -186,6 +187,8 @@ export function OFsEnTarjetas({
   /** En la ficha del pedido el fondo ya es gris: allí cada OF va en blanco,
    *  como los paneles de Notas y Documentos. */
   enFicha?: boolean;
+  /** Sin descripción ni material: «Tareas y tiempos» de la ficha de Pendientes. */
+  soloTareas?: boolean;
 }) {
   if (!ofs.length) return <p className="py-1 text-xs text-text-muted">Sin OF vinculadas al pedido en RPS.</p>;
   const grupos = agruparPorOF(ofs, seccion);
@@ -227,6 +230,7 @@ export function OFsEnTarjetas({
             reservas={reservas}
             onReintentarGastado={onReintentarGastado}
             enFicha={enFicha}
+            soloTareas={soloTareas}
           />
         ))}
       </div>
@@ -242,6 +246,7 @@ function TarjetaOF({
   reservas,
   onReintentarGastado,
   enFicha,
+  soloTareas,
 }: {
   grupo: OFConCentros;
   seccion: SeccionId;
@@ -250,6 +255,7 @@ function TarjetaOF({
   reservas?: ReservasPedido | null;
   onReintentarGastado?: () => void;
   enFicha: boolean;
+  soloTareas: boolean;
 }) {
   const conMaterial = grupo.entradas.find((e) => e.materiales?.length || e.notasProduccion) ?? grupo.entradas[0];
   return (
@@ -259,20 +265,20 @@ function TarjetaOF({
     // En oscuro, `--hero-relleno`: `surface-2` casi no se distingue del
     // desplegado (#29292e sobre #26262b).
     <article
-      className={`mb-3 break-inside-avoid rounded-lg text-xs dark:bg-[var(--hero-relleno)] ${enFicha ? "bg-surface" : "bg-surface-2 not-dark:[&_.chip-3d]:bg-surface!"}`}
+      className={`mb-3 last:mb-0 break-inside-avoid rounded-lg text-xs dark:bg-[var(--hero-relleno)] ${enFicha ? "bg-surface" : "bg-surface-2"}`}
     >
       {/* El nombre en su línea y los botones debajo (Iván, 01/12/2026): en la
           misma, cuatro botones no le dejaban más que «YURTA :T…». Debajo
           siempre, también si cabrían: con unas OF de una forma y otras de otra,
           las tarjetas no casaban. */}
-      <div className="border-b border-border px-2.5 pt-2 pb-1.5">
+      <div className="@container border-b border-border px-2.5 pt-2 pb-1.5">
         {/* El escalón de arriba: la OF a 14 px. Los centros, rótulos pequeños;
             las tareas, a 12; quién, apagado. Todo a 11 px no se distinguía. */}
         <p className="truncate text-sm leading-snug" title={`${grupo.codigo} · ${grupo.descripcion}`}>
           <span className="font-mono font-bold text-brand-800 dark:text-brand-300">{grupo.codigo}</span>
           {grupo.descripcion && <span className="font-semibold text-text"> · {grupo.descripcion}</span>}
         </p>
-        <div className="mt-1 flex flex-wrap gap-1.5">
+        {!soloTareas && <div className="fila-botones mt-0.5 flex flex-wrap gap-y-0.5">
           {grupo.detalleVenta && <DetalleVenta texto={grupo.detalleVenta} enFila />}
           <Materiales
             of={conMaterial}
@@ -281,9 +287,9 @@ function TarjetaOF({
             reservas={reservas}
             onReintentarGastado={onReintentarGastado}
             conNotas={!enFicha}
-            className="contents!"
+            className="grupo-material contents!"
           />
-        </div>
+        </div>}
       </div>
       {/* UNA REJILLA para todos los centros de la OF, con columnas comunes
           (subgrid): centro · tarea · quién · tiempo, y la raya fina delante de
@@ -401,7 +407,7 @@ function FilasCentro({ of, resumido }: { of: HistorialOF; resumido: boolean }) {
           ancho={ANCHO_MATERIAL}
           alto={400}
           claseContenedor="col-span-2"
-          claseBoton="block w-full min-w-0 cursor-default truncate rounded text-left text-text-muted hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--hero-anillo)]"
+          claseBoton="block w-full min-w-0 cursor-pointer truncate rounded text-left text-text-muted hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--hero-anillo)]"
           contenido={
             <>
               <CabeceraVentana titulo={NOMBRE_CENTRO[id]} nota={of.tiempoImputadoMin > 0 ? fmtMin(of.tiempoImputadoMin) : undefined} claseNota={`font-mono tabular-nums ${tono.texto}`} />
@@ -568,9 +574,9 @@ function Materiales({
   // material asignado: ahí decir «no consta» (y desde cuándo se guarda)
   // también es un dato.
   return (
-    <div className={`${className} flex flex-wrap gap-1.5`}>
+    <div className={`${className} flex flex-wrap gap-x-3.5 gap-y-0.5`}>
       {asignados > 0 && (
-        <MaterialHistorico of={of.codigo} reservados={apartados} resto={apuntados} />
+        <MaterialHistorico of={of.codigo} reservados={apartados} resto={apuntados} marcarReserva={!reservas} />
       )}
       {reservas && (reservadas.length > 0 || asignados > 0) && (
         <ReservadoHistorico of={of.codigo} lineas={reservadas} registroDesde={reservas.registroDesde} />
@@ -586,25 +592,29 @@ function MaterialHistorico({
   of,
   reservados,
   resto,
+  marcarReserva,
 }: {
   of: string;
   reservados: MaterialOF[];
   resto: MaterialOF[];
+  /** Decir aquí qué sigue reservado. Solo donde no hay botón «Reservado»
+   *  (Dirección): con él al lado se repetía en cada línea (Iván, 01/12/2026). */
+  marcarReserva: boolean;
 }) {
   const total = reservados.length + resto.length;
-  const conReserva = reservados.length > 0;
+  const conReserva = marcarReserva && reservados.length > 0;
   return (
     <PanelAlPasar
       etiqueta={`Material de la OF ${of}`}
       ancho={ANCHO_MATERIAL}
       alto={400}
-      claseBoton={`${BOTON_DETALLE} ${conReserva ? "text-teal-700 dark:text-teal-300" : "text-text-muted"}`}
+      claseBoton={botonDetalle(true, conReserva ? "text-teal-700 dark:text-teal-300" : undefined)}
       contenido={
         <>
           <CabeceraVentana
             titulo="Asignado en la OF"
             cuantos={total}
-            nota={conReserva ? `${reservados.length} sigue${reservados.length === 1 ? "" : "n"} reservado${reservados.length === 1 ? "" : "s"}` : "Sin reserva viva hoy"}
+            nota={conReserva ? `${reservados.length} sigue${reservados.length === 1 ? "" : "n"} reservado${reservados.length === 1 ? "" : "s"}` : marcarReserva ? "Sin reserva viva hoy" : undefined}
             claseNota={conReserva ? "text-teal-700 dark:text-teal-300" : "text-text-muted"}
             tituloNota="La reserva se borra al consumir el material: que hoy no quede ninguna no quiere decir que no se reservara."
           />
@@ -619,7 +629,7 @@ function MaterialHistorico({
               <li key={`${i}-${m.texto}`} className={`${LINEA} flex items-start justify-between gap-2`}>
                 <span className="min-w-0 text-text">
                   {m.nombre ?? m.texto}
-                  {m.apartado && (
+                  {marcarReserva && m.apartado && (
                     <span className="block text-[10px] text-teal-700 dark:text-teal-300">
                       sigue reservado
                     </span>
@@ -628,7 +638,7 @@ function MaterialHistorico({
                 {m.nombre && m.cantidad && (
                   <span
                     className={`shrink-0 rounded px-1.5 py-0.5 font-mono font-semibold ring-1 ${
-                      m.apartado
+                      marcarReserva && m.apartado
                         ? "bg-teal-600/12 text-teal-700 ring-teal-500/40 dark:text-teal-300"
                         : "bg-surface-2 text-text ring-border"
                     }`}
@@ -675,14 +685,17 @@ function ReservadoHistorico({
     lineas.length === 0
       ? "No consta"
       : vivas > 0
-        ? `${vivas} sigue${vivas === 1 ? "" : "n"} reservado${vivas === 1 ? "" : "s"}`
+        ? // Si siguen todas no hace falta decirlo: cada línea ya dice cuándo.
+          vivas < lineas.length
+          ? `${vivas} de ${lineas.length} siguen`
+          : undefined
         : "Ya no queda reserva";
   return (
     <PanelAlPasar
       etiqueta={`Material reservado de la OF ${of}`}
       ancho={ANCHO_MATERIAL}
       alto={400}
-      claseBoton={`${BOTON_DETALLE} ${vivas > 0 ? "text-teal-700 dark:text-teal-300" : "text-text-muted"}`}
+      claseBoton={botonDetalle(lineas.length > 0, vivas > 0 ? "text-teal-700 dark:text-teal-300" : undefined)}
       contenido={
         <>
           <CabeceraVentana
@@ -708,7 +721,7 @@ function ReservadoHistorico({
                       className={`block text-[10px] ${m.hasta ? "text-text-muted" : "text-teal-700 dark:text-teal-300"}`}
                     >
                       reservado el {diaMadrid(m.desde)}
-                      {m.hasta ? ` · ya no está desde el ${diaMadrid(m.hasta)}` : " · sigue reservado"}
+                      {m.hasta && ` · ya no está desde el ${diaMadrid(m.hasta)}`}
                     </span>
                   </span>
                   <span
@@ -730,7 +743,7 @@ function ReservadoHistorico({
     >
       <IconoCandado className="size-3.5" />
       Reservado
-      <span className="rounded-full bg-text-muted/15 px-1.5 text-[10px] font-bold text-text ring-1 ring-border-strong">
+      <span className={lineas.length > 0 ? "rounded-full bg-text-muted/15 px-1.5 text-[10px] font-bold text-text ring-1 ring-border-strong" : "tabular-nums"}>
         {lineas.length}
       </span>
     </PanelAlPasar>
@@ -755,13 +768,14 @@ function ComprasHistorico({ of, compras }: { of: string; compras: CompraOF[] }) 
       etiqueta={`Compras de la OF ${of}`}
       ancho={ANCHO_MATERIAL}
       alto={400}
-      claseBoton={`${BOTON_DETALLE} ${
-          tarde > 0
-            ? "text-red-700 dark:text-red-300"
-            : pendientes.length > 0
-              ? "text-amber-700 dark:text-amber-300"
-              : "text-text-muted"
-        }`}
+      claseBoton={botonDetalle(
+        true,
+        tarde > 0
+          ? "text-red-700 dark:text-red-300"
+          : pendientes.length > 0
+            ? "text-amber-700 dark:text-amber-300"
+            : undefined,
+      )}
       contenido={
         <>
           <CabeceraVentana
@@ -816,7 +830,7 @@ function MaterialGastado({
       alto={400}
       // Sin salidas, la misma caja que los demás, apagada y sin número (Iván,
       // 01/12/2026: primero en texto suelto; al lado de los botones, desigual).
-      claseBoton={`${BOTON_DETALLE} ${n > 0 ? "text-teal-700 dark:text-teal-300" : "text-text-muted"}`}
+      claseBoton={botonDetalle(n > 0)}
       contenido={
         <>
           <CabeceraVentana
@@ -883,7 +897,7 @@ function NotasProduccion({ of, texto }: { of: string; texto: string }) {
       etiqueta={`Notas de Producción de la OF ${of}`}
       ancho={ANCHO_MATERIAL}
       alto={400}
-      claseBoton={`${BOTON_DETALLE} text-text-muted`}
+      claseBoton={botonDetalle(true)}
       contenido={
         <>
           <CabeceraVentana titulo="Notas de Producción" />
@@ -892,7 +906,8 @@ function NotasProduccion({ of, texto }: { of: string; texto: string }) {
       }
     >
       <IconoAviso />
-      Notas de Producción
+      {/* «Notas» a secas: con los otros cinco, entero saltaba de línea. */}
+      Notas
     </PanelAlPasar>
   );
 }

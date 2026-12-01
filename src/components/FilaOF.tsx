@@ -169,7 +169,7 @@ function FilaDeOF({
         {of.piezas > 1 && <span className="shrink-0 text-text-muted">· {of.piezas} pzs</span>}
         {/* «Descripción» justo detrás del nombre (Iván, 30/11/2026): en su
             propia columna quedaba lejos de lo que describe. */}
-        {of.detalleVenta && <DetalleVenta texto={of.detalleVenta} enFila sinCaja />}
+        {of.detalleVenta && <DetalleVenta texto={of.detalleVenta} enFila />}
         {of.ajenaOT && (
           <span
             className="shrink-0 rounded bg-surface-2 px-1.5 py-0.5 text-[10px] font-bold uppercase text-text-muted ring-1 ring-border"

@@ -5,7 +5,7 @@ import type { CompraOF, MaterialAsignado, ResumenMaterial } from "@/lib/types";
 import { comprasPendientes, estadoMaterial, resumenMaterial } from "@/lib/types";
 import {
   type Anclaje,
-  BOTON_DETALLE,
+  botonDetalle,
   CabeceraVentana,
   LINEA,
   LISTA,
@@ -215,7 +215,7 @@ export function MaterialChip({
     return (
       // px-2.5: el icono en la misma columna que el resto de líneas de la OF.
       <span
-        className={`inline-flex items-center gap-1.5 text-[11px] text-text-muted ${enFila ? "" : "px-2.5"}`}
+        className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap text-[11px] text-text-muted ${enFila ? "" : "px-2.5"}`}
         title={enFila ? "Sin material asignado en RPS" : undefined}
       >
         <IconoMaterial /> {enFila ? "Sin material" : "Sin material asignado"}
@@ -238,7 +238,7 @@ export function MaterialChip({
       etiqueta="Material y compras de la OF"
       ancho={ANCHO_MATERIAL}
       alto={400}
-      claseBoton={`${BOTON_DETALLE} ${todoReservado ? "text-teal-700 dark:text-teal-300" : "text-text-muted"}`}
+      claseBoton={botonDetalle(true, todoReservado ? "text-teal-700 dark:text-teal-300" : undefined)}
       contenido={<DetalleMaterial materiales={lista} compras={compras} hoy={hoy} />}
     >
       <IconoMaterial />
@@ -385,7 +385,7 @@ export function MaterialCelda({
       aria-label={resumen}
       aria-haspopup="dialog"
       aria-expanded={anclaje !== null}
-      className="pointer-events-auto relative inline-flex cursor-default flex-col gap-0.5 rounded text-[11px] leading-4 outline-none focus-visible:ring-2 focus-visible:ring-brand-400"
+      className="pointer-events-auto relative inline-flex cursor-help flex-col gap-0.5 rounded text-[11px] leading-4 outline-none focus-visible:ring-2 focus-visible:ring-brand-400"
       onPointerEnter={(e) => (anclaje ? clearTimeout(temporizador.current) : abrirEn(e.currentTarget, ESPERA_ABRIR))}
       onPointerLeave={() => cerrarEn(ESPERA_CERRAR)}
       onFocus={(e) => {

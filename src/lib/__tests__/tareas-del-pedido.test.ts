@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test } from "vitest";
-import { TareasDelPedido } from "../../components/HistorialTareas";
+import { TareasDelPedido } from "../../components/TareasDelPedido";
 
 // ─── «Tareas y tiempos», ANTES de pedir los datos ────────────────────────────
 // En la ficha de un pedido, "Documentos de RPS" y "Notas" son bloques con su

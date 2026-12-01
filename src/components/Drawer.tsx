@@ -27,7 +27,7 @@ import { FasesSinFinalizar } from "./FasesSinFinalizar";
 import { DocumentosPedido } from "./DocumentosPedido";
 import { NoConformidadesPedido } from "./NoConformidadesPedido";
 import { HojaAlmacenPedido } from "./HojaAlmacenPedido";
-import { TareasDelPedido } from "./HistorialTareas";
+import { TareasDelPedido } from "./TareasDelPedido";
 import { PedirRevisor } from "./PedirRevisor";
 import { ConfirmDialog, useConfirmacion } from "./ConfirmDialog";
 import { CasillaFila } from "./CasillaFila";
@@ -2020,7 +2020,7 @@ function OFRow({
               de ancho entero, y la tarjeta medía 250-330 px para cuatro datos
               cortos. Abierta, la descripción baja debajo de la línea. */}
           {(of.detalleVenta || of.reservasMaterial !== undefined || fechaFab || of.rotulacion) && (
-            <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">
+            <div className="fila-botones mt-1.5 flex items-center">
               {of.detalleVenta && <DetalleVenta texto={of.detalleVenta} enFila />}
               {/* `reservasMaterial` sigue siendo la señal de "hay dato de RPS": el
                   mock no lo rellena, y ahí no se enseña nada en vez de mentir con
@@ -2029,7 +2029,7 @@ function OFRow({
                 <MaterialChip materiales={of.materiales} compras={of.compras} hoy={hoyISO()} enFila />
               )}
               {fechaFab && (
-                <span className={`inline-flex items-center gap-1 text-[11px] ${fechaFab.clase}`} title={fechaFab.title}>
+                <span className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[11px] ${fechaFab.clase}`} title={fechaFab.title}>
                   <IconoFabrica className="size-3.5" />
                   {fechaFab.texto}
                 </span>
@@ -2037,9 +2037,12 @@ function OFRow({
               {/* Gris y sin caja, como el resto de la línea: el fondo de color
                   queda para lo que avisa (Iván, 16/10/2026). */}
               {of.rotulacion && (
-                <span className="inline-flex items-center gap-1 text-[11px] text-text-muted">
-                  <IconoEtiqueta className="size-3.5" />
-                  Rotulación <b className="font-semibold text-text">{of.rotulacion}</b>
+                // Sin la palabra y recortada si no cabe: todo en una línea
+                // (Iván, 01/12/2026). Entera, al pasar el ratón.
+                <span className="inline-flex min-w-0 cursor-help items-center gap-1 text-[11px]" title={`Rotulación: ${of.rotulacion}`}>
+                  <IconoEtiqueta className="size-3.5 shrink-0 text-text-muted" />
+                  <span className="sr-only">Rotulación</span>
+                  <b className="truncate font-semibold text-text">{of.rotulacion}</b>
                 </span>
               )}
             </div>

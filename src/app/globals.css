@@ -1611,6 +1611,35 @@ body {
 .pedido-panel .cabecera-bloque::before {
   content: none;
 }
+/* Los botones de una OF (Descripción, Asignado, Reservado…), en una línea y con
+   una rayita entre uno y otro (Iván, 01/12/2026): sin píldora, pegados se leían
+   como una frase. `.grupo-material` no ocupa (display: contents). */
+.fila-botones {
+  --hueco: 15px;
+  column-gap: var(--hueco);
+}
+@container (max-width: 33rem) {
+  .fila-botones {
+    --hueco: 10px;
+  }
+}
+.fila-botones > *,
+.fila-botones > .grupo-material > * {
+  position: relative;
+}
+.fila-botones > :not(.grupo-material) + :not(.grupo-material)::before,
+.fila-botones > :not(.grupo-material) + .grupo-material > :first-child::before,
+.fila-botones > .grupo-material > * + *::before {
+  content: "";
+  position: absolute;
+  left: calc(var(--hueco) / -2);
+  top: 50%;
+  width: 1px;
+  height: 11px;
+  translate: -50% -50%;
+  background: var(--border-strong);
+  pointer-events: none;
+}
 [data-bloque="documentos"] { --acento-bloque: var(--bloque-documentos); }
 [data-bloque="tareas"] { --acento-bloque: var(--bloque-tareas); }
 [data-bloque="notas"] { --acento-bloque: var(--bloque-notas); }

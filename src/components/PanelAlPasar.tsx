@@ -191,7 +191,7 @@ export function TextoEnUnaLinea({
     <PanelAlPasar
       etiqueta={etiqueta}
       claseContenedor={`w-full ${className}`}
-      claseBoton={`${clase} cursor-default rounded-md px-1 -mx-1 hover:bg-[var(--hero-relleno)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--hero-anillo)]`}
+      claseBoton={`${clase} cursor-pointer rounded-md px-1 -mx-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--hero-anillo)]`}
       contenido={
         <>
           <CabeceraVentana titulo={etiqueta} />

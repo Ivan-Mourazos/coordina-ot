@@ -1,7 +1,7 @@
 "use client";
 
 import { IconoLeer, PanelAlPasar } from "./PanelAlPasar";
-import { BOTON_DETALLE, CabeceraVentana } from "./VentanaAnclada";
+import { botonDetalle, CabeceraVentana } from "./VentanaAnclada";
 
 /** El texto de la línea del pedido de venta: un rótulo «Descripción» que lo
  *  abre en una ventana al pasar el ratón (clic para dejarla fija).
@@ -12,23 +12,16 @@ import { BOTON_DETALLE, CabeceraVentana } from "./VentanaAnclada";
 export function DetalleVenta({
   texto,
   enFila = false,
-  sinCaja = false,
 }: {
   texto: string;
   /** En la misma fila que el nombre o el material: sin sangría propia. */
   enFila?: boolean;
-  /** En la tabla de OF, donde el material tampoco lleva caja (MaterialCelda). */
-  sinCaja?: boolean;
 }) {
   return (
     <PanelAlPasar
       etiqueta="Descripción de venta de la OF"
       claseContenedor={enFila ? "shrink-0" : "mt-1 px-2.5"}
-      claseBoton={
-        sinCaja
-          ? "flex shrink-0 cursor-default items-center gap-1 rounded-md px-1 -mx-1 text-[11px] font-medium text-text-muted hover:bg-[var(--hero-relleno)] hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--hero-anillo)]"
-          : `${BOTON_DETALLE} text-text-muted`
-      }
+      claseBoton={botonDetalle(true)}
       contenido={
         <>
           <CabeceraVentana titulo="Descripción de venta" />
@@ -36,7 +29,7 @@ export function DetalleVenta({
         </>
       }
     >
-      <IconoLeer className={`shrink-0 ${sinCaja ? "size-3" : "size-3.5"}`} />
+      <IconoLeer className="size-3.5 shrink-0" />
       Descripción
     </PanelAlPasar>
   );
