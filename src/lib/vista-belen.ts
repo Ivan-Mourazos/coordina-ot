@@ -176,6 +176,28 @@ export interface LineaAlmacen {
  *  que no tiene pedido por el que buscarla. */
 export const esCodigoOF = (codigo: string): boolean => /^0\d{6}$/.test(codigo.trim());
 
+/** Unidades por «OF|tarea». `hechas` null = no se sabe. */
+export type UnidadesPorFase = Map<string, { hechas: number | null; total: number }>;
+
+/** Junta las unidades de los dos OLANET (el principal y el del Parque
+ *  Empresarial). Cada taller da las suyas en el suyo: se suman. Si uno no
+ *  contestó (null) y el otro no tiene ninguna, no se sabe: null, y no un 0 que
+ *  parece un dato. */
+export function juntarUnidades(principal: UnidadesPorFase | null, poligono: UnidadesPorFase | null): UnidadesPorFase | null {
+  if (!principal && !poligono) return null;
+  const junto: UnidadesPorFase = new Map();
+  for (const clave of new Set([...(principal?.keys() ?? []), ...(poligono?.keys() ?? [])])) {
+    const a = principal?.get(clave);
+    const b = poligono?.get(clave);
+    const hechas = (a?.hechas ?? 0) + (b?.hechas ?? 0);
+    junto.set(clave, {
+      hechas: hechas > 0 || (principal && poligono) ? hechas : null,
+      total: Math.max(a?.total ?? 0, b?.total ?? 0),
+    });
+  }
+  return junto;
+}
+
 /** Un reloj abierto en la propia web: OT, Diseño e Impresión fichan aquí, y
  *  OLANET no se entera hasta que lo cierran (entonces llega como bono), así
  *  que tgm_fichajes_olanet nunca los enseña. Caso que lo destapó: Jaime

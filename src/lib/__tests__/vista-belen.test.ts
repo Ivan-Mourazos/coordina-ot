@@ -4,6 +4,7 @@ import {
   unaFilaPorTarea,
   fechaCorta,
   fechaDeTexto,
+  juntarUnidades,
   puntoBultos,
   resumenAvisos,
   resumenPedido,
@@ -37,6 +38,18 @@ describe("nombres de sección, finalizada y paquetes", () => {
       { quien: "Teresa Vázquez", dia: "2026-11-10", paquetes: 1, unidades: 1 },
     ]);
   });
+});
+
+describe("unidades de los dos OLANET", () => {
+  const u = (hechas: number) => new Map([["0233539|5", { hechas, total: 100 }]]);
+  const de = (m: ReturnType<typeof juntarUnidades>) => m?.get("0233539|5");
+  test("las del Parque Empresarial cuentan aunque el principal esté a 0 (OF 0233539)", () =>
+    expect(de(juntarUnidades(u(0), u(60)))).toEqual({ hechas: 60, total: 100 }));
+  test("las de los dos talleres se suman", () => expect(de(juntarUnidades(u(20), u(60)))?.hechas).toBe(80));
+  test("los dos a 0: es un 0 de verdad", () => expect(de(juntarUnidades(u(0), u(0)))?.hechas).toBe(0));
+  test("uno no contesta y el otro está a 0: no se sabe", () => expect(de(juntarUnidades(u(0), null))?.hechas).toBeNull());
+  test("uno no contesta y el otro lleva unidades: las suyas", () => expect(de(juntarUnidades(null, u(60)))?.hechas).toBe(60));
+  test("no contesta ninguno", () => expect(juntarUnidades(null, null)).toBeNull());
 });
 
 describe("punto de los bultos", () => {

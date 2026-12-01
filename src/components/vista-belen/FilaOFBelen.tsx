@@ -243,7 +243,7 @@ function Tareas({ of, tiempos, enDirecto }: { of: OFBelen; tiempos: OFTiempos | 
                       {op.unidades ? (
                         <span
                           title={op.unidades.hechas == null ? `${SIGNIFICA.unidades}
-OLANET no ha contestado: solo el total.` : SIGNIFICA.unidades}
+Un OLANET no ha contestado: solo el total.` : SIGNIFICA.unidades}
                           className={`cursor-help ${
                             op.unidades.hechas != null && op.unidades.total > 0 && op.unidades.hechas >= op.unidades.total
                               ? "font-semibold"
@@ -266,7 +266,7 @@ OLANET no ha contestado: solo el total.` : SIGNIFICA.unidades}
                       )}
                     </td>
                     {ahora.length > 0 ? (
-                      <td className="px-2 py-1.5 align-top text-[12px] font-bold text-blue-800 dark:text-sky-200" title={SIGNIFICA.enDirecto}>
+                      <td className="px-2 py-1.5 text-[12px] font-bold text-blue-800 dark:text-sky-200" title={SIGNIFICA.enDirecto}>
                         <span className="inline-flex items-center gap-1.5">
                           <PuntoEnDirecto />
                           Fichando
@@ -274,14 +274,14 @@ OLANET no ha contestado: solo el total.` : SIGNIFICA.unidades}
                       </td>
                     ) : (
                       <td
-                        className={`px-2 py-1.5 align-top text-[12px] font-semibold ${e.tinta}`}
+                        className={`px-2 py-1.5 text-[12px] font-semibold ${e.tinta}`}
                         title={op.estado === "finalizado" ? SIGNIFICA.finalizado : op.estado === "interrumpido" ? SIGNIFICA.interrumpido : SIGNIFICA.sinEmpezar}
                       >
                         {e.texto}
                       </td>
                     )}
                     {op.fin || !(op.planInicio || op.planFin) ? (
-                      <td className="py-1.5 pl-2 text-right align-top tabular-nums" title={op.ultimoFichaje ? `Último fichaje: ${fechaCorta(op.ultimoFichaje)}` : undefined}>
+                      <td className="py-1.5 pl-2 text-right tabular-nums" title={op.ultimoFichaje ? `Último fichaje: ${fechaCorta(op.ultimoFichaje)}` : undefined}>
                         {fechaCorta(op.fin) || <span className="text-text-muted">—</span>}
                       </td>
                     ) : (
@@ -289,7 +289,7 @@ OLANET no ha contestado: solo el total.` : SIGNIFICA.unidades}
                       // encima del otro como en la app vieja (Belén, 14/11/2026).
                       // En gris: es lo previsto, no lo hecho.
                       <td
-                        className="py-1.5 pl-2 text-right align-top text-[12px] leading-tight tabular-nums text-text-muted"
+                        className="py-1.5 pl-2 text-right text-[12px] leading-tight tabular-nums text-text-muted"
                         title={`Según el planificador: empieza ${fechaCorta(op.planInicio) || "—"} y acaba ${fechaCorta(op.planFin) || "—"}`}
                       >
                         <span className="block">{fechaCorta(op.planInicio) || "—"}</span>

@@ -90,3 +90,34 @@ export function getPool(): Promise<sql.ConnectionPool> {
 export function getPoolOlanet(): Promise<sql.ConnectionPool> {
   return poolDe("OLANET");
 }
+
+/** El OLANET del Parque Empresarial (STINKOR, el .113), SOLO LECTURA. Hay dos
+ *  OLANET y cada taller apunta en el suyo; RPS junta los dos, y nosotros
+ *  también al leer unidades. Base y usuario, los de OLANET_DB_*: IT solo
+ *  autoriza `coordina` en ese servidor. Sin configurar → null.
+ *  Plazos cortos: si no contesta, la ficha no puede esperarlo. */
+export function getPoolOlanetPoligono(): Promise<sql.ConnectionPool> | null {
+  const host = process.env.OLANET_POLIGONO_DB_HOST?.trim();
+  if (!host) return null;
+  const clave = "OLANET_POLIGONO";
+  const existente = pools.get(clave);
+  if (existente) return existente;
+  const { options, ...base } = config("OLANET");
+  const nuevo = new sql.ConnectionPool({
+    ...base,
+    server: host,
+    // Siempre por puerto: el nombre de instancia de OLANET_DB_* no es el suyo.
+    port: Number(process.env.OLANET_POLIGONO_DB_PORT ?? 54325),
+    options: { encrypt: options?.encrypt, trustServerCertificate: options?.trustServerCertificate, appName: "CoordinaOT" },
+    pool: { max: 2, min: 0, idleTimeoutMillis: 30_000 },
+    connectionTimeout: 3_000,
+    requestTimeout: 3_000,
+  })
+    .connect()
+    .catch((e) => {
+      pools.delete(clave);
+      throw e;
+    });
+  pools.set(clave, nuevo);
+  return nuevo;
+}

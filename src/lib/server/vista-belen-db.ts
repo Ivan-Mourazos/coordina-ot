@@ -1,11 +1,12 @@
 import sql from "mssql";
-import { getPool, getPoolOlanet } from "./db";
+import { getPool, getPoolOlanet, getPoolOlanetPoligono } from "./db";
 import {
   agruparTiempos,
   esCodigoOF,
   estadoOperacion,
   fichandoDesdeLaWeb,
   fechaDeTexto,
+  juntarUnidades,
   unaFilaPorTarea,
   type FichandoAhora,
   type FilaTiempo,
@@ -15,6 +16,7 @@ import {
   type OFBelen,
   type PedidoBelen,
   type TiemposPedido,
+  type UnidadesPorFase,
 } from "../vista-belen";
 import { nombreHistorial } from "../nombre-historial";
 import { nombresHistorial } from "./nombres-historial";
@@ -117,15 +119,18 @@ interface FilaTarea {
   cierreAviso: Date | null;
 }
 
-/** Unidades intermedias de las fases en OLANET («0/2 UNI» en su pantalla),
- *  por «OF|tarea». Buenas = las que van dadas en esa fase (null hasta la
- *  primera); total = CantidadFasePrev, las de la OF. Comprobado contra
- *  scg_Materiales y sch_CantidadesProd el 19/11/2026: cuadran. Si OLANET no
- *  contesta, null: se enseña solo el total. */
-async function unidadesIntermedias(ofs: readonly string[]): Promise<Map<string, { hechas: number | null; total: number }> | null> {
-  if (!ofs.length) return null;
+/** Unidades de las fases en UN servidor de OLANET, por «OF|tarea». Buenas =
+ *  las que van dadas en esa fase (null hasta la primera); total =
+ *  CantidadFasePrev, las de la OF. Comprobado contra scg_Materiales y
+ *  sch_CantidadesProd el 19/11/2026: cuadran. null = no contestó. */
+async function unidadesDe(
+  abrir: () => Promise<sql.ConnectionPool> | null,
+  ofs: readonly string[],
+): Promise<UnidadesPorFase | null> {
   try {
-    const peticion = (await getPoolOlanet()).request();
+    const pool = await abrir();
+    if (!pool) return null;
+    const peticion = pool.request();
     // Tipadas: sin tipo irían como nvarchar y anularían el índice de Orden.
     ofs.forEach((of, i) => peticion.input(`of${i}`, sql.VarChar(50), of));
     const r = await peticion.query<{ orden: string; fase: string; buenas: number | null; total: number | null }>(`
@@ -134,13 +139,31 @@ async function unidadesIntermedias(ofs: readonly string[]): Promise<Map<string, 
     return new Map(
       r.recordset.map((f) => [
         `${f.orden.trim()}|${f.fase.trim()}`,
-        { hechas: f.buenas == null ? 0 : Number(f.buenas), total: Number(f.total) || 0 },
+        { hechas: Number(f.buenas) || 0, total: Number(f.total) || 0 },
       ]),
     );
   } catch (e) {
     console.error("[vista-belen] unidades intermedias de OLANET:", e);
     return null;
   }
+}
+
+/** Hasta cuándo no se vuelve a probar el OLANET del Parque Empresarial tras un
+ *  fallo: si está caído, cada ficha no puede esperar sus 3 segundos. */
+let poligonoEnPausaHasta = 0;
+
+/** Unidades intermedias («60/100 UNI» en Apryl). Hay DOS OLANET y cada taller
+ *  apunta las suyas en el suyo: leyendo solo el principal, 269 de 351 tareas
+ *  salían a 0 (Belén, 01/12/2026, OF 0233539). */
+async function unidadesIntermedias(ofs: readonly string[]): Promise<UnidadesPorFase | null> {
+  if (!ofs.length) return null;
+  const enPausa = Date.now() < poligonoEnPausaHasta;
+  const [principal, poligono] = await Promise.all([
+    unidadesDe(getPoolOlanet, ofs),
+    enPausa ? null : unidadesDe(getPoolOlanetPoligono, ofs),
+  ]);
+  if (!poligono && !enPausa) poligonoEnPausaHasta = Date.now() + 60_000;
+  return juntarUnidades(principal, poligono);
 }
 
 export async function leerPedidoBelen(codigo: string): Promise<PedidoBelen | null> {
