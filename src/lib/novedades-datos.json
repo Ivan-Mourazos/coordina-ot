@@ -1,8 +1,13 @@
 [
   {
     "id": "2026-12-01",
-    "hasta": "c4af4a7",
+    "hasta": "92539e6",
     "cambios": [
+      {
+        "tipo": "nuevo",
+        "titulo": "Los portales que fabrica Portanova avisan en las notas de que hay que poner «Enviar a Portanova» en el planteamiento",
+        "tanda": 5
+      },
       {
         "tipo": "arreglado",
         "titulo": "Las unidades hechas en el Parque Empresarial ya no salen a 0",
