@@ -453,7 +453,7 @@ function prepararCorreoCopias(db: Database.Database): void {
   const columnas = db.prepare("PRAGMA table_info(planteamiento_correo)").all() as Array<{ name: string }>;
   if (!columnas.some((c) => c.name === "tipo"))
     db.exec("ALTER TABLE planteamiento_correo ADD COLUMN tipo TEXT NOT NULL DEFAULT 'planteamiento'");
-  for (const nombre of ["cc", "autores"]) {
+  for (const nombre of ["cc", "autores", "adjuntos_faltantes"]) {
     if (!columnas.some((c) => c.name === nombre))
       db.exec(`ALTER TABLE planteamiento_correo ADD COLUMN ${nombre} TEXT NOT NULL DEFAULT '[]'`);
   }

@@ -84,14 +84,14 @@ export async function vueltaImpresion(
       // Sin copia legible no hay nada que reintentar: se descarta esa fila y se
       // sigue con las demás (la impresora no tiene la culpa).
       if (!p.copia) {
-        descartar(p.id, "Falta la copia del PDF; hay que imprimirlo a mano");
+        descartar(p.id, "Falta la copia del PDF; hay que imprimirlo a mano", modo);
         continue;
       }
       let pdf: Uint8Array;
       try {
         pdf = new Uint8Array(readFileSync(p.copia));
       } catch (e) {
-        descartar(p.id, `No puedo leer la copia del PDF (${(e as Error).message}); hay que imprimirlo a mano`);
+        descartar(p.id, `No puedo leer la copia del PDF (${(e as Error).message}); hay que imprimirlo a mano`, modo);
         console.warn(`[impresion] ${p.pedidoId} ${p.fichero}: copia ilegible`);
         continue;
       }
@@ -102,7 +102,7 @@ export async function vueltaImpresion(
         const estado = comprobar && trabajo !== null ? await comprobar(uri, trabajo, t) : null;
         if (estado !== null && NO_SALIO.has(estado)) {
           // «Reimprimir» lo vuelve a buscar y mandar cuando se arregle.
-          descartar(p.id, `La impresora aceptó el trabajo pero lo ${estado === 7 ? "canceló" : "abortó"} sin imprimir: ¿pide código de departamento? (IMPRESORA_ENSAYO_DEPARTAMENTO / IMPRESORA_ENSAYO_DEPARTAMENTO_CLAVE)`);
+          descartar(p.id, `La impresora aceptó el trabajo pero lo ${estado === 7 ? "canceló" : "abortó"} sin imprimir. ¿Papel o código de departamento?`, modo);
           console.warn(`[impresion] ${p.pedidoId} ${p.fichero}: la impresora abortó el trabajo ${trabajo}`);
           continue;
         }

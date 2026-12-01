@@ -35,6 +35,12 @@ export function impresoraDestino(modo: ModoImpresion): string | null {
 
 export type EstadoImpresion = "pendiente" | "enviado" | "manual" | "sin_planteamiento" | "descartado";
 
+export class ImpresionPendiente extends Error {
+  constructor() {
+    super("Ya hay una impresión de este pedido en cola.");
+  }
+}
+
 export interface FilaImpresion {
   id: number;
   pedidoId: string;
@@ -44,7 +50,7 @@ export interface FilaImpresion {
   intentos: number;
   error: string | null;
   impresora: string | null;
-  /** Con qué modo se envió (null si aún no salió). Permite al Historial decir
+  /** Con qué modo se intentó el envío (null si aún no se sabe). Permite al Historial decir
    *  «ensayo» sin deducirlo de la IP. */
   modo: ModoImpresion | null;
   pasadoPor: string | null;
@@ -83,41 +89,54 @@ export async function prepararImpresion(
   /** Solo este trabajo: «Reimprimir» desde el panel de las impresoras repite
    *  justo lo que salió (mismas páginas, mismo giro, misma impresora). */
   soloTrabajo?: { fichero: string; trabajo: TrabajoPlan },
+  sinPendientes = false,
 ): Promise<{ encolados: number; manuales: string[]; aviso: string | null }> {
+  const db = getDb();
+  const comprobarPendientes = () => {
+    if (sinPendientes && db.prepare("SELECT 1 FROM planteamiento_impresion WHERE pedido_id = ? AND estado = 'pendiente'").get(codigo)) {
+      throw new ImpresionPendiente();
+    }
+  };
+  comprobarPendientes();
   const encontrados = await buscar(codigo);
   const { aviso } = encontrados;
   const ficheros = encontrados.ficheros.filter(
     (f) => (!solo || solo.has(f.nombre)) && (!soloTrabajo || soloTrabajo.fichero === f.nombre),
   );
-  // Había planteamiento pero se quitó todo a mano: no es «sin planteamiento».
-  if ((solo || soloTrabajo) && ficheros.length === 0 && encontrados.ficheros.length > 0) return { encolados: 0, manuales: [], aviso };
-  const db = getDb();
+  const ilegibles = (encontrados.ilegibles ?? []).filter((n) => (!solo || solo.has(n)) && (!soloTrabajo || soloTrabajo.fichero === n));
   const ts = ahora.toISOString();
   const insertar = db.prepare(
     `INSERT INTO planteamiento_impresion
        (pedido_id, fichero, copia, paginas, estado, error, pasado_por, creado_at, proximo_at, destino, papel, paginas_sel, trabajo)
      VALUES (@pedido, @fichero, @copia, @paginas, @estado, @error, @por, @ts, @proximo, @destino, @papel, @sel, @trabajo)`,
   );
-  const fila = (o: {
+  type NuevaFila = {
     fichero?: string | null; copia?: string | null; paginas?: number | null; estado: EstadoImpresion; error?: string | null;
     proximo?: string | null; destino?: DestinoParte | null; papel?: Papel | null; sel?: string | null; trabajo?: TrabajoPlan | null;
-  }) =>
-    insertar.run({
-      pedido: codigo, fichero: o.fichero ?? null, copia: o.copia ?? null, paginas: o.paginas ?? null, estado: o.estado,
-      error: o.error ?? null, por: operarioId, ts, proximo: o.proximo ?? null,
-      destino: o.destino ?? null, papel: o.papel ?? null, sel: o.sel ?? null,
-      trabajo: o.trabajo ? JSON.stringify(o.trabajo) : null,
-    });
-  if (ficheros.length === 0) {
+  };
+  const filas: NuevaFila[] = [];
+  const fila = (o: NuevaFila) => filas.push(o);
+  const guardar = db.transaction(() => {
+    comprobarPendientes();
+    for (const o of filas) {
+      insertar.run({
+        pedido: codigo, fichero: o.fichero ?? null, copia: o.copia ?? null, paginas: o.paginas ?? null, estado: o.estado,
+        error: o.error ?? null, por: operarioId, ts, proximo: o.proximo ?? null,
+        destino: o.destino ?? null, papel: o.papel ?? null, sel: o.sel ?? null,
+        trabajo: o.trabajo ? JSON.stringify(o.trabajo) : null,
+      });
+    }
+  });
+  for (const nombre of ilegibles) fila({ fichero: nombre, estado: "descartado", error: "No se pudo leer el PDF" });
+  if (ficheros.length === 0 && !ilegibles.length && !sinPendientes && !encontrados.ficheros.length && !encontrados.ilegibles?.length) {
     fila({ estado: "sin_planteamiento", error: aviso });
-    return { encolados: 0, manuales: [], aviso };
   }
   const manuales: string[] = [];
   const aMano = (fichero: string) => {
     if (!manuales.includes(fichero)) manuales.push(fichero);
   };
   let encolados = 0;
-  mkdirSync(dirCopias(), { recursive: true });
+  if (ficheros.length) mkdirSync(dirCopias(), { recursive: true });
   for (const f of ficheros) {
     // Sin las medidas de cada página (ficheros de antes) se reparte como antes:
     // todo A4 a Producción de una pieza, o entero a mano.
@@ -185,7 +204,17 @@ export async function prepararImpresion(
       encolados += 1;
     }
   }
-  return { encolados, manuales, aviso };
+  try {
+    guardar.immediate();
+  } catch (e) {
+    for (const { copia } of filas) {
+      if (!copia) continue;
+      try { rmSync(copia, { force: true }); }
+      catch (error) { console.warn("[impresion] no se pudo limpiar una copia", error); }
+    }
+    throw e;
+  }
+  return { encolados, manuales, aviso: aviso ?? (filas.some((f) => f.estado === "descartado") ? "No se pudo preparar todo para imprimir. Revisa el estado de la impresión." : null) };
 }
 
 /** El trabajo guardado de una fila, para «Reimprimir» exactamente eso. */
@@ -212,15 +241,18 @@ interface FilaDb {
 
 const aFila = (r: FilaDb): FilaImpresion => ({
   id: r.id, pedidoId: r.pedido_id, fichero: r.fichero, paginas: r.paginas, estado: r.estado,
-  intentos: r.intentos, error: r.error, impresora: r.impresora, modo: r.modo, pasadoPor: r.pasado_por,
+  intentos: r.intentos,
+  // Las filas de antes podían incluir los nombres de las opciones del servidor.
+  error: r.error?.replace(/\s*\(IMPRESORA_ENSAYO_DEPARTAMENTO[^)]*\)/g, "") ?? null,
+  impresora: r.impresora, modo: r.modo, pasadoPor: r.pasado_por,
   creadoAt: r.creado_at, enviadoAt: r.enviado_at,
   destino: r.destino ?? null, papel: r.papel ?? null, paginasSel: r.paginas_sel ?? null,
   repetible: Boolean(r.trabajo),
 });
 
-export function leerImpresionesDe(pedidoId: string): FilaImpresion[] {
+export function leerImpresionesDe(pedidoId: string, completo = false): FilaImpresion[] {
   return (getDb()
-    .prepare("SELECT * FROM planteamiento_impresion WHERE pedido_id = ? ORDER BY id DESC LIMIT 20")
+    .prepare(`SELECT * FROM planteamiento_impresion WHERE pedido_id = ? ORDER BY id DESC ${completo ? "" : "LIMIT 20"}`)
     .all(pedidoId) as FilaDb[]).map(aFila);
 }
 
@@ -253,10 +285,10 @@ export function marcarImpreso(
 }
 
 /** Fallo permanente (la copia no existe): reintentar no lo arregla. */
-export function descartar(id: number, error: string): void {
+export function descartar(id: number, error: string, modo?: ModoImpresion): void {
   getDb()
-    .prepare("UPDATE planteamiento_impresion SET estado = 'descartado', error = ?, copia = NULL WHERE id = ?")
-    .run(error.slice(0, 500), id);
+    .prepare("UPDATE planteamiento_impresion SET estado = 'descartado', error = ?, modo = COALESCE(?, modo), copia = NULL WHERE id = ?")
+    .run(error.slice(0, 500), modo ?? null, id);
 }
 
 /** 30 s, 1 min, 2, 4, 8… hasta 10 minutos. Una impresora apagada no se

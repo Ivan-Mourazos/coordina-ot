@@ -76,6 +76,16 @@ describe("los planteamientos de un pedido", () => {
     expect(await planteamientosDe("AR.26.00001", { entrada, archivo })).toEqual({ ficheros: [], aviso: null });
   });
 
+  it("identifica el PDF ilegible aunque haya otro PDF aprovechable", async () => {
+    const nombre = "AR2605050-11.pdf";
+    writeFileSync(path.join(entrada, nombre), "No es un PDF válido");
+    writeFileSync(path.join(entrada, "AR2605050-10.pdf"), await pdf([A4]));
+    const r = await planteamientosDe("AR.26.05050", { entrada, archivo });
+    expect(r.ficheros.map((f) => f.nombre)).toEqual(["AR2605050-10.pdf"]);
+    expect(r.ilegibles).toEqual([nombre]);
+    expect(r.aviso).toContain(nombre);
+  });
+
   it("carpeta Planteamientos que no se puede leer: lo dice", async () => {
     const r = await planteamientosDe("AR.26.05016", { entrada: path.join(raiz, "no-existe"), archivo });
     expect(r.aviso).toMatch(/Planteamientos/);

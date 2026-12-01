@@ -21,10 +21,9 @@ export async function POST(req: Request) {
   if (!esCodigoPedido(pedido)) return NextResponse.json({ error: "Pedido no válido" }, { status: 400 });
   if (modoCorreo() === "off") return NextResponse.json({ error: "El correo está apagado" }, { status: 409 });
   try {
-    if (!(await reenviarUltimo(pedido, yo.id))) {
-      return NextResponse.json({ error: "No hay correo que reenviar" }, { status: 404 });
-    }
-    return NextResponse.json({ ok: true });
+    const resultado = await reenviarUltimo(pedido, yo.id);
+    if (!resultado.encolado) return NextResponse.json({ error: resultado.error }, { status: resultado.status });
+    return NextResponse.json({ ok: true, ...resultado });
   } catch (e) {
     console.error(`[correo] no se pudo reenviar ${pedido}:`, (e as Error).message);
     return NextResponse.json({ error: "No se pudo preparar el correo" }, { status: 500 });

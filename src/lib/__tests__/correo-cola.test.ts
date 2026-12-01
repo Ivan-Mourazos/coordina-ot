@@ -242,10 +242,12 @@ describe("reenviar", () => {
     process.env.CORREO_PLANTEAMIENTO = "ensayo";
     const datos = { ...DATOS, ofs: ["tamara", "angel", "tamara"].map((autorId) => ({ ...DATOS.ofs[0], autorId })) };
     await cola.prepararCorreo(datos, "ivan", T0, async () => planteamientos(["AR2605016-1.pdf", EXISTE, true]));
+    await worker.vueltaCorreo(T0, vi.fn(async () => {}));
     process.env.CORREO_PLANTEAMIENTO = "activo";
     process.env.CORREO_PARA = "ANGEL@TOLDOSGOMEZ.COM,produccion@toldosgomez.com";
     await cola.reenviarUltimo(DATOS.pedido, "ivan", T0);
     expect(cola.leerCorreosDe(DATOS.pedido)[0]).toMatchObject({ cc: ["tamara@toldosgomez.com"], modo: "activo" });
+    await worker.vueltaCorreo(T0, vi.fn(async () => {}));
     process.env.CORREO_PLANTEAMIENTO = "ensayo";
     await cola.reenviarUltimo(DATOS.pedido, "ivan", T0);
     expect(cola.leerCorreosDe(DATOS.pedido)[0]).toMatchObject({ cc: [], modo: "ensayo" });
@@ -253,7 +255,7 @@ describe("reenviar", () => {
   it("el de toldos, sin adjuntos, también se puede reenviar", async () => {
     await cola.prepararCorreo(DATOS, "ivan", T0, async () => planteamientos(["AR2605016-1.pdf", EXISTE, true]));
     await worker.vueltaCorreo(T0, vi.fn(async () => {}));
-    expect(await cola.reenviarUltimo("AR.26.05016", "ivan", T0, async () => ({ ficheros: [], aviso: null }))).toBe(true);
+    expect(await cola.reenviarUltimo("AR.26.05016", "ivan", T0, async () => ({ ficheros: [], aviso: null }))).toMatchObject({ encolado: true });
     expect(cola.leerCorreosDe("AR.26.05016")[0]).toMatchObject({ estado: "pendiente", ficheros: [] });
   });
 
@@ -261,7 +263,7 @@ describe("reenviar", () => {
     await cola.prepararCorreo(DATOS, "ivan", T0, async () => planteamientos(["AR2605016-10.pdf", EXISTE, true]));
     await worker.vueltaCorreo(T0, vi.fn(async () => {}));
     const ok = await cola.reenviarUltimo("AR.26.05016", "tamara", T0, async () => planteamientos(["AR2605016-10.pdf", EXISTE, true]));
-    expect(ok).toBe(true);
+    expect(ok).toMatchObject({ encolado: true });
     const [nuevo, viejo] = cola.leerCorreosDe("AR.26.05016");
     expect(nuevo).toMatchObject({ estado: "pendiente", asunto: viejo.asunto, ficheros: ["AR2605016-10.pdf"], pasadoPor: "tamara" });
   });
@@ -276,7 +278,82 @@ describe("reenviar", () => {
   });
 
   it("sin correo previo no hay nada que reenviar", async () => {
-    expect(await cola.reenviarUltimo("AR.26.09999", "ivan", T0, async () => ({ ficheros: [], aviso: null }))).toBe(false);
+    expect(await cola.reenviarUltimo("AR.26.09999", "ivan", T0, async () => ({ ficheros: [], aviso: null }))).toMatchObject({ encolado: false, status: 404 });
+  });
+});
+
+describe("recuperar los adjuntos del correo original", () => {
+  const adjunto = "AR2605016-1.pdf";
+  const faltante = "AR2605016-11.pdf";
+  const otro = "AR2605016-10.pdf";
+
+  it("repite la selección original aunque RPS cambie el nombre y haya otros PDF", async () => {
+    await cola.prepararCorreo(DATOS, "ivan", T0, async () => planteamientos([adjunto, EXISTE, true], [otro, EXISTE, true]),
+      { adjuntar: new Set([adjunto]) });
+    await worker.vueltaCorreo(T0, vi.fn(async () => {}));
+    const r = await cola.reenviarUltimo(DATOS.pedido, "ivan", T0, async () =>
+      planteamientos(["AR.26.05016-1.pdf", EXISTE, true], [otro, EXISTE, true]));
+    expect(r).toEqual({ encolado: true, aviso: null });
+    expect(cola.correosParaEnviar(T0)[0].ficheros.map((f) => f.nombre)).toEqual([adjunto]);
+  });
+
+  it("combina una copia conservada y un PDF recuperado de RPS", async () => {
+    await cola.prepararCorreo(DATOS, "ivan", T0, async () => planteamientos([otro, EXISTE, true], [faltante, EXISTE, true]));
+    const original = cola.correosParaEnviar(T0)[0];
+    cola.descartarCorreo(original.id, "Falta la copia de un PDF");
+    unlinkSync(original.ficheros[1].copia);
+    expect(await cola.reenviarUltimo(DATOS.pedido, "ivan", T0, async () =>
+      planteamientos(["AR.26.05016-11.pdf", EXISTE, true]))).toEqual({ encolado: true, aviso: null });
+    expect(cola.correosParaEnviar(T0)[0].ficheros.map((f) => f.nombre)).toEqual([otro, faltante]);
+  });
+
+  it("reenvía un descartado al copiar y conserva su mensaje", async () => {
+    await cola.prepararCorreo({ ...DATOS, nota: "Nota original" }, "ivan", T0, async () =>
+      planteamientos([otro, path.join(dir, "no-existe"), true]));
+    expect(cola.leerCorreosDe(DATOS.pedido)[0]).toMatchObject({ estado: "descartado", adjuntosFaltantes: [otro] });
+    expect(await cola.reenviarUltimo(DATOS.pedido, "ivan", T0, async () =>
+      planteamientos([otro, EXISTE, true]))).toEqual({ encolado: true, aviso: null });
+    expect(cola.correosParaEnviar(T0)[0].cuerpo).toContain("Nota original");
+  });
+
+  it("recupera un descartado antiguo con asunto nulo usando los nombres del error", async () => {
+    const { getDb } = await import("../server/estado-db");
+    getDb().prepare(`INSERT INTO planteamiento_correo (pedido_id, ficheros, para, estado, error, creado_at)
+      VALUES (?, '[]', '[]', 'descartado', ?, ?)`).run(DATOS.pedido, `No he podido copiar: ${otro} (ENOENT)`, T0.toISOString());
+    expect(await cola.reenviarUltimo(DATOS.pedido, "ivan", T0, async () =>
+      planteamientos([otro, EXISTE, true]))).toMatchObject({ encolado: true });
+    expect(cola.correosParaEnviar(T0)[0]).toMatchObject({ asunto: `Planteamiento ${DATOS.pedido}`, ficheros: [{ nombre: otro }] });
+  });
+
+  it("una falta parcial sigue visible tras un fallo de transporte y después de enviar", async () => {
+    await cola.prepararCorreo(DATOS, "ivan", T0, async () => planteamientos([otro, EXISTE, true], [faltante, EXISTE, true]));
+    await worker.vueltaCorreo(T0, vi.fn(async () => {}));
+    const r = await cola.reenviarUltimo(DATOS.pedido, "ivan", T0, async () => planteamientos([otro, EXISTE, true]));
+    expect(r).toEqual({ encolado: true, aviso: expect.stringContaining(faltante) });
+    const [f] = cola.correosParaEnviar(T0);
+    cola.marcarFalloCorreo(f.id, 0, "Microsoft no responde", T0);
+    cola.marcarCorreoEnviado(f.id, T0);
+    expect(cola.leerCorreosDe(DATOS.pedido)[0]).toMatchObject({ estado: "enviado", error: null, adjuntosFaltantes: [faltante] });
+  });
+
+  it("si no queda ningún PDF, devuelve un error y no encola", async () => {
+    await cola.prepararCorreo(DATOS, "ivan", T0, async () => planteamientos([otro, EXISTE, true]));
+    await worker.vueltaCorreo(T0, vi.fn(async () => {}));
+    expect(await cola.reenviarUltimo(DATOS.pedido, "ivan", T0, async () => planteamientos()))
+      .toMatchObject({ encolado: false, status: 422, error: expect.stringContaining("ningún PDF") });
+    expect(cola.correosParaEnviar(T0)).toEqual([]);
+  });
+
+  it("dos reenvíos concurrentes solo dejan un correo en cola", async () => {
+    await cola.prepararCorreo(DATOS, "ivan", T0, async () => planteamientos([otro, EXISTE, true]));
+    await worker.vueltaCorreo(T0, vi.fn(async () => {}));
+    const buscar = async () => planteamientos([otro, EXISTE, true]);
+    const resultados = await Promise.all([
+      cola.reenviarUltimo(DATOS.pedido, "ivan", T0, buscar),
+      cola.reenviarUltimo(DATOS.pedido, "ivan", T0, buscar),
+    ]);
+    expect(resultados).toEqual([{ encolado: true, aviso: null }, expect.objectContaining({ status: 409 })]);
+    expect(cola.correosParaEnviar(T0)).toHaveLength(1);
   });
 });
 

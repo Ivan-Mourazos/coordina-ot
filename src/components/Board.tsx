@@ -87,7 +87,7 @@ import { marcarComoImpreso, ofsParaImpreso } from "@/lib/impreso";
 import { CambiarCorreo, CambiarImpresion } from "./CambiarPlanteamiento";
 import { AJUSTES_DE_SERIE, NOTA_MAX, type AjustesImpresion, type EleccionPase } from "@/lib/planteamiento";
 import { RepartoImpresion, hayReparto, urlsAMano } from "./RepartoImpresion";
-import { textoCaducidadSecreto, textoAntesDePasar, textoCorreo, textoCorreoAntesDePasar, textoImpresion, yaSePasoAntes, type VistaPlanteamiento } from "@/lib/planteamiento-textos";
+import { impresosAntes, textoCaducidadSecreto, textoAntesDePasar, textoCorreo, textoCorreoAntesDePasar, textoImpresion, yaSePasoAntes, type VistaPlanteamiento } from "@/lib/planteamiento-textos";
 import { abrirParaImprimir } from "@/lib/imprimir-pdf";
 import {
   FICHAJE_VACIO,
@@ -252,14 +252,6 @@ function leerDescartes(operarioId: string | null): string[] {
   } catch {
     return [];
   }
-}
-
-/** Los PDF que ya se imprimieron, con su última impresión (las filas llegan
- *  de la más nueva a la más vieja). */
-function impresosAntes(d: VistaPlanteamiento): Map<string, VistaPlanteamiento["impresiones"][number]> {
-  const m = new Map<string, VistaPlanteamiento["impresiones"][number]>();
-  for (const f of d.impresiones) if (f.estado === "enviado" && f.fichero && !m.has(f.fichero)) m.set(f.fichero, f);
-  return m;
 }
 
 /** Qué PDF se imprimen al pasar. Si alguno ya salió (una OF pasada suelta),
@@ -3645,6 +3637,9 @@ export function Board({
             {vistaPlanteamiento?.pedidoId === pasarPendiente &&
               (textoAntesDePasar(vistaPlanteamiento.datos) || textoCorreoAntesDePasar(vistaPlanteamiento.datos)) && (() => {
               const datos = vistaPlanteamiento.datos;
+              const avisoPdf = datos.aviso && datos.ficheros.length > 0 && (
+                <p className="text-text-muted">{datos.aviso}</p>
+              );
               // Pasando solo unas OF no hay correo (Iván, 17/11/2026).
               const conCorreo = !!datos.correo && datos.correo.modo !== "off" && decisionPase.tipo !== "parcial";
               // Solo los PDF que se van a imprimir: con «No se imprimirá otra
@@ -3664,7 +3659,7 @@ export function Board({
                   onCambiar={setAjustesImpresion}
                 />
               ) : null;
-              const yaImpreso = datos.impresiones.find((f) => f.estado === "enviado");
+              const yaImpreso = datos.impresiones.find((f) => f.fichero && impresos.get(f.fichero) === f);
               const yaMandado = datos.correo?.envios.find((f) => f.estado === "enviado");
               const nota = mandarCorreoAlPasar && conCorreo && (
                 <label className="mt-2.5 block">
@@ -3692,6 +3687,7 @@ export function Board({
               if (eleccionPase) {
                 return (
                   <div className="mt-4 flex flex-col gap-2.5 text-xs">
+                    {avisoPdf}
                     {/* Impresión y correo, cada uno en su apartado (Iván, 24/11/2026). */}
                     {datos.modo !== "off" && (
                       <ApartadoPase titulo="Impresión">
@@ -3736,6 +3732,7 @@ export function Board({
               }
               return (
                 <div className="mt-4 flex flex-col gap-2.5 text-xs">
+                  {avisoPdf}
                   {textoAntesDePasar(datos) && (
                     <ApartadoPase titulo="Impresión">
                       {impresos.size > 0 ? (

@@ -13,7 +13,8 @@ const { planteamientosMock, modoMock, prepararMock } = vi.hoisted(() => ({
   prepararMock: vi.fn(async () => ({ encolados: 1, manuales: [] as string[], aviso: null as string | null })),
 }));
 vi.mock("../server/planteamiento-pdf", () => ({ planteamientosDe: planteamientosMock }));
-vi.mock("../server/impresion-cola", () => ({
+vi.mock("../server/impresion-cola", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../server/impresion-cola")>(),
   modoImpresion: modoMock,
   prepararImpresion: prepararMock,
   leerImpresionesDe: () => [],
@@ -22,7 +23,7 @@ vi.mock("../server/impresion-cola", () => ({
 // Y el correo: nada habla con Microsoft.
 const { modoCorreoMock, reenviarMock } = vi.hoisted(() => ({
   modoCorreoMock: vi.fn(() => "activo"),
-  reenviarMock: vi.fn(async () => true),
+  reenviarMock: vi.fn<typeof import("../server/correo-cola").reenviarUltimo>(),
 }));
 vi.mock("../server/correo-cola", async (importOriginal) => ({
   ...await importOriginal<typeof import("../server/correo-cola")>(),
@@ -62,7 +63,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   modoMock.mockReturnValue("activo");
   modoCorreoMock.mockReturnValue("activo");
-  reenviarMock.mockResolvedValue(true);
+  reenviarMock.mockResolvedValue({ encolado: true, aviso: null });
   planteamientosMock.mockResolvedValue({
     ficheros: [{ nombre: "AR2605016-10.pdf", ruta: "Z:/no/existe/AR2605016-10.pdf", origen: "cad", paginas: 1, todoA4: true }],
     aviso: null,
@@ -142,7 +143,7 @@ test("reimprimir encola y devuelve el resultado", async () => {
   const r = await reimprimir.POST(new Request("http://x", { method: "POST", body: JSON.stringify({ pedido: "AR.26.05016", operarioId: "ivan" }) }));
   expect(r.status).toBe(200);
   expect(await r.json()).toEqual({ encolados: 1, manuales: [], aviso: null });
-  expect(prepararMock).toHaveBeenCalledWith("AR.26.05016", "ivan", undefined, undefined, undefined, undefined, undefined);
+  expect(prepararMock).toHaveBeenCalledWith("AR.26.05016", "ivan", undefined, undefined, undefined, undefined, undefined, true);
 });
 
 const post = (b: unknown) => new Request("http://x", { method: "POST", body: JSON.stringify(b) });
@@ -181,9 +182,46 @@ test("GET conserva el historial del correo aunque falle consultar los autores", 
 });
 
 test("reenviar sin correo previo: 404; en off: 409; pedido raro: 400", async () => {
-  reenviarMock.mockResolvedValueOnce(false);
+  reenviarMock.mockResolvedValueOnce({ encolado: false, error: "No hay correo que reenviar", status: 404 });
   expect((await reenviar.POST(post({ pedido: "AR.26.05016", operarioId: "ivan" }))).status).toBe(404);
   modoCorreoMock.mockReturnValueOnce("off");
   expect((await reenviar.POST(post({ pedido: "AR.26.05016", operarioId: "ivan" }))).status).toBe(409);
   expect((await reenviar.POST(post({ pedido: "../x", operarioId: "ivan" }))).status).toBe(400);
+});
+
+test("los dos POST responden 409 cuando el pedido ya está en la cola", async () => {
+  const { getDb } = await import("../server/estado-db");
+  const db = getDb();
+  const pedido = "AR.26.08999";
+  const ts = "2026-10-10T09:00:00Z";
+  db.prepare("INSERT INTO planteamiento_impresion (pedido_id, estado, creado_at) VALUES (?, 'pendiente', ?)").run(pedido, ts);
+  db.prepare("INSERT INTO planteamiento_correo (pedido_id, ficheros, para, estado, creado_at) VALUES (?, '[]', '[]', 'pendiente', ?)").run(pedido, ts);
+  const impresionReal = await vi.importActual<typeof import("../server/impresion-cola")>("../server/impresion-cola");
+  const correoReal = await vi.importActual<typeof import("../server/correo-cola")>("../server/correo-cola");
+  prepararMock.mockImplementationOnce(() => impresionReal.prepararImpresion(pedido, "ivan", undefined, undefined, undefined, undefined, undefined, true));
+  reenviarMock.mockImplementationOnce(correoReal.reenviarUltimo);
+  const [i, c] = await Promise.all([
+    reimprimir.POST(post({ pedido, operarioId: "ivan" })),
+    reenviar.POST(post({ pedido, operarioId: "ivan" })),
+  ]);
+  expect(i.status).toBe(409);
+  expect(await i.json()).toMatchObject({ error: "Ya hay una impresión de este pedido en cola." });
+  expect(c.status).toBe(409);
+  expect(await c.json()).toMatchObject({ error: "Ya hay un correo de este pedido en cola." });
+  expect(planteamientosMock).not.toHaveBeenCalled();
+});
+
+test("GET soloEnvios devuelve el modo actual y las colas sin consultar PDF ni RPS", async () => {
+  const { getTablero } = await import("../data");
+  modoCorreoMock.mockReturnValueOnce("ensayo");
+  const r = await ruta.GET(new Request("http://x/api/planteamiento?pedido=AR.26.05016&soloEnvios=1&of=123"));
+  expect(r.status).toBe(200);
+  expect(r.headers.get("Cache-Control")).toBe("no-store");
+  expect(await r.json()).toEqual({
+    modo: "activo", puedeOt: false, impresiones: [],
+    correo: { modo: "ensayo", para: ["ivan.sanchez@toldosgomez.com"], envios: [{ id: 1, estado: "enviado" }] },
+  });
+  expect(planteamientosMock).not.toHaveBeenCalled();
+  expect(ofsConLona).not.toHaveBeenCalled();
+  expect(getTablero).not.toHaveBeenCalled();
 });

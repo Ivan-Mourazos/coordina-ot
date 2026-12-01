@@ -4,6 +4,7 @@ import type { FilaImpresion, ModoImpresion } from "./server/impresion-cola";
 import type { FilaCorreo, ModoCorreo } from "./server/correo-cola";
 import type { AvisoLona, FaltaLona } from "./server/stock-lona-db";
 import type { PaginaPdf, ParteImpresion } from "./planteamiento";
+import { sufijoDe } from "./planteamiento";
 
 // ─── Lo que la pantalla dice del planteamiento ───────────────────────────────
 // Funciones puras para que el diálogo de pasar y la ficha del Historial digan
@@ -30,6 +31,7 @@ export interface VistaPlanteamiento {
     modo: ModoCorreo;
     /** Opcional para seguir leyendo respuestas de servidores anteriores. */
     cc?: string[];
+    para?: string[];
     envios: FilaCorreo[];
     /** El permiso de Coordina para mandar correos caduca pronto (o caducó):
      *  su fecha y los días que quedan. Ver `avisoCaducidadSecreto`. */
@@ -54,11 +56,11 @@ export function textoAntesDePasar(d: VistaPlanteamiento): string | null {
 }
 
 /** «13/10 a las 13:05», en hora de Madrid. */
-export function cuando(iso: string): string {
+export function cuando(iso: string, separador = " a las "): string {
   const d = new Date(iso);
   const dia = d.toLocaleDateString("es-ES", { day: "2-digit", month: "2-digit", timeZone: "Europe/Madrid" });
   const hora = d.toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Madrid" });
-  return `${dia} a las ${hora}`;
+  return `${dia}${separador}${hora}`;
 }
 
 /** « (A5, pág. 2)»: qué parte del PDF es, si es una parte. */
@@ -147,4 +149,172 @@ export function textoCorreo(f: FilaCorreo): string {
  *  se pregunta: la norma es hacer las dos cosas siempre. */
 export function yaSePasoAntes(d: VistaPlanteamiento): boolean {
   return d.impresiones.length > 0 || (d.correo?.envios.length ?? 0) > 0;
+}
+
+const paginasEnviadas = (f: FilaImpresion): number[] =>
+  f.paginasSel ? f.paginasSel.split(",").map(Number) : Array.from({ length: f.paginas ?? 0 }, (_, i) => i + 1);
+
+/** Un PDF cuenta si, en un mismo envío, todas sus partes salieron en activo
+ * y cubren el PDF entero. No se juntan páginas de reimpresiones distintas. */
+export function impresosAntes(d: VistaPlanteamiento): Map<string, FilaImpresion> {
+  const porFichero = new Map<string, Map<string, FilaImpresion[]>>();
+  for (const f of d.impresiones) {
+    if (!f.fichero) continue;
+    const envios = porFichero.get(f.fichero) ?? new Map<string, FilaImpresion[]>();
+    porFichero.set(f.fichero, envios);
+    const envio = envios.get(f.creadoAt) ?? [];
+    envio.push(f);
+    envios.set(f.creadoAt, envio);
+  }
+  const impresos = new Map<string, FilaImpresion>();
+  for (const { nombre, paginas } of d.ficheros) {
+    for (const envio of porFichero.get(nombre)?.values() ?? []) {
+      if (!envio.every((f) => f.estado === "enviado" && f.modo === "activo")) continue;
+      if (envio.some((f) => !f.paginasSel && f.paginas !== paginas)) continue;
+      const cubiertas = new Set(envio.flatMap(paginasEnviadas));
+      if (paginas > 0 && cubiertas.size === paginas && [...cubiertas].every((n) => Number.isInteger(n) && n >= 1 && n <= paginas)) {
+        impresos.set(nombre, envio[0]);
+        break;
+      }
+    }
+  }
+  return impresos;
+}
+
+export interface LineaEnvio {
+  texto: string;
+  tono: "ok" | "aviso" | "fallo";
+  detalle?: string;
+  title?: string;
+}
+
+type DestinoImpresion = "produccion" | "ot" | "ensayo";
+const destinoImpresion = (f: FilaImpresion, modo: ModoImpresion): DestinoImpresion =>
+  (f.modo ?? modo) === "ensayo" ? "ensayo" : f.destino === "ot" ? "ot" : "produccion";
+const nombresImpresion = { produccion: "Producción", ot: "OT", ensayo: "OT (prueba)" };
+
+function causaImpresion(error: string | null): string {
+  if (/departamento|abortó|canceló|papel/i.test(error ?? "")) return "¿papel o código de departamento?";
+  if (/copia|leer el pdf|copiar el pdf/i.test(error ?? "")) return "revisa el PDF";
+  return "revisa la impresora";
+}
+
+function resumenImpresion(filas: FilaImpresion[], modo: ModoImpresion): LineaEnvio {
+  const destinos = (estado: FilaImpresion["estado"]) => [...new Set(
+    filas.filter((f) => f.estado === estado).map((f) => destinoImpresion(f, f.estado === "pendiente" ? modo : "activo")),
+  )].sort((a, b) => ["produccion", "ot", "ensayo"].indexOf(a) - ["produccion", "ot", "ensayo"].indexOf(b));
+  const fallos = filas.filter((f) => f.estado === "descartado");
+  const cola = destinos("pendiente");
+  const fallidos = destinos("descartado");
+  const enviados = destinos("enviado").filter((d) => !cola.includes(d) && !fallidos.includes(d));
+  const textos: LineaEnvio[] = fallidos.map((d) => {
+    const fallosDestino = fallos.filter((f) => destinoImpresion(f, "activo") === d);
+    const preparacion = fallosDestino.every((f) => /copia|leer el pdf|copiar el pdf/i.test(f.error ?? ""));
+    const destinoConfirmado = fallosDestino.some((f) => f.modo === "activo" || f.modo === "ensayo");
+    const texto = preparacion ? "No se pudo preparar la impresión"
+      : destinoConfirmado ? `${nombresImpresion[d]} no lo imprimió` : "La impresora no lo imprimió";
+    return { tono: "fallo", texto, detalle: [...new Set(fallosDestino.map((f) => causaImpresion(f.error)))].join(" · ") };
+  });
+  if (cola.length) {
+    const en = cola.map((d) => nombresImpresion[d]).join(" y en ");
+    const errores = filas.filter((f) => f.estado === "pendiente" && f.error);
+    textos.push({ tono: "aviso", texto: errores.length ? `Impresión en cola en ${en}…` : `Imprimiéndose en ${en}…`,
+      detalle: errores.length ? [...new Set(errores.map((f) => causaImpresion(f.error)))].join(" · ") : undefined });
+  }
+  if (filas.some((f) => f.estado === "manual")) textos.push({ tono: "aviso", texto: "Para imprimir a mano" });
+  if (enviados.length) textos.push({ tono: "ok", texto: `Impreso en ${enviados.map((d) => nombresImpresion[d]).join(" y en ")}` });
+  if (!textos.length) return { tono: "aviso", texto: "Se pasó sin imprimir", detalle: filas[0]?.error ?? undefined };
+  const [principal, ...resto] = textos;
+  return { ...principal, detalle: [principal.detalle, ...resto.flatMap((l) => [l.texto, l.detalle])].filter(Boolean).join(" · ") || undefined };
+}
+
+export function destinatarioBreve(modo: ModoCorreo | null, para?: readonly string[]): string {
+  if (modo === "ensayo") return para && para.length !== 1 ? "a los destinatarios de prueba" : "solo a ti (prueba)";
+  const nombres = new Set(para?.map((p) => p.toLowerCase()));
+  if (!para || (nombres.size === 2 && nombres.has("of.tecnica@toldosgomez.com") && nombres.has("produccion@toldosgomez.com"))) return "a OT y Producción";
+  if (nombres.size === 1 && nombres.has("of.tecnica@toldosgomez.com")) return "a OT";
+  if (nombres.size === 1 && nombres.has("produccion@toldosgomez.com")) return "a Producción";
+  return "a los destinatarios configurados";
+}
+
+const faltaPdf = (f: FilaCorreo) => {
+  const faltan = f.adjuntosFaltantes ?? [];
+  return faltan.length ? `${faltan.length === 1 ? "falta el" : "faltan"} ${faltan.map((n) => sufijoDe(n, f.pedidoId) ?? n).join(", ")}` : undefined;
+};
+
+function resumenCorreo(f: FilaCorreo): LineaEnvio {
+  const title = [...f.para, ...f.cc].join(", ");
+  const detalle = faltaPdf(f);
+  const formato = f.ficheros.length ? ", con el PDF" : /^Impreso\b/i.test(f.asunto ?? "") ? ", aviso de impreso" : "";
+  switch (f.estado) {
+    case "enviado":
+      if (detalle) return { tono: "aviso", texto: f.adjuntosFaltantes?.length === 1 ? "Correo enviado sin un PDF" : "Correo enviado sin todos los PDF", detalle, title };
+      return { tono: "ok", texto: f.modo === "ensayo" && f.para.length === 1
+        ? "Correo de prueba, solo a ti" : `Correo ${destinatarioBreve(f.modo, f.para)}${formato}`, title };
+    case "pendiente":
+      return { tono: "aviso", texto: "Correo en cola…", detalle: [f.error && !detalle ? "se volverá a intentar" : null, detalle].filter(Boolean).join(" · ") || undefined, title };
+    case "descartado":
+      return { tono: "fallo", texto: "Correo no enviado", detalle: detalle ?? (/PDF/i.test(f.error ?? "") ? "revisa el PDF" : "revisa el envío"), title };
+    case "sin_planteamiento":
+      return { tono: "aviso", texto: "Se pasó sin correo", detalle: f.error ?? undefined };
+  }
+}
+
+export const correoReenviable = (f: FilaCorreo): boolean =>
+  (f.estado === "enviado" || f.estado === "descartado") &&
+  (!!f.asunto || !!f.error?.startsWith("No he podido copiar:"));
+
+export function textoReenvio(f: FilaCorreo, modo: ModoCorreo, para?: string[]): string {
+  const adjunto = f.ficheros.length || f.adjuntosFaltantes?.length ? ", con el PDF" : "";
+  return `${f.asunto ? "Mismo correo" : "Correo de planteamiento"}${adjunto}, ${destinatarioBreve(modo, para)}.`;
+}
+
+function mismoPdf(a: string, b: string, pedido: string): boolean {
+  return a.toLowerCase() === b.toLowerCase() || (!!sufijoDe(a, pedido) && sufijoDe(a, pedido) === sufijoDe(b, pedido));
+}
+
+function impresionResuelta(fallo: FilaImpresion, filas: FilaImpresion[]): boolean {
+  const reparaciones = filas.filter((f) => f.id > fallo.id && f.estado === "enviado" && f.modo === (fallo.modo === "ensayo" ? "ensayo" : "activo") &&
+    f.fichero && fallo.fichero && mismoPdf(f.fichero, fallo.fichero, f.pedidoId) &&
+    (!fallo.destino || destinoImpresion(f, "activo") === destinoImpresion(fallo, "activo")));
+  const paginas = paginasEnviadas(fallo);
+  if (!paginas.length) return reparaciones.some((f) => !f.paginasSel);
+  const cubiertas = new Set(reparaciones.flatMap(paginasEnviadas));
+  return paginas.every((n) => cubiertas.has(n));
+}
+
+function correoResuelto(fallo: FilaCorreo, filas: FilaCorreo[]): boolean {
+  const pdfs = [...fallo.ficheros, ...(fallo.adjuntosFaltantes ?? [])];
+  return filas.some((f) => f.id > fallo.id && f.estado === "enviado" && (fallo.modo !== "activo" || f.modo === "activo") &&
+    (pdfs.length ? pdfs.every((n) => f.ficheros.some((pdf) => mismoPdf(n, pdf, f.pedidoId))) : f.asunto === fallo.asunto));
+}
+
+export function resumenEnvios(d: VistaPlanteamiento) {
+  const correos = d.correo?.envios ?? [];
+  const ultimaImpresion = d.impresiones.find((f) => f.estado !== "sin_planteamiento");
+  const ultimoCorreo = correos.find((f) => f.estado !== "sin_planteamiento");
+  const impresionesVisibles = d.impresiones.filter((f) => (ultimaImpresion && f.creadoAt === ultimaImpresion.creadoAt) ||
+    f.estado === "pendiente" || (f.estado === "descartado" && !impresionResuelta(f, d.impresiones)));
+  const correosVisibles = correos.filter((f) => f === ultimoCorreo || f.estado === "pendiente" ||
+    (f.estado === "descartado" && !correoResuelto(f, correos)));
+  const correoVisible = correosVisibles.map(resumenCorreo).sort((a, b) => {
+    const orden = ["fallo", "aviso", "ok"];
+    return orden.indexOf(a.tono) - orden.indexOf(b.tono);
+  });
+  const principal = correoVisible[0];
+  const otrosCorreos = Array.from(new Set(correoVisible.slice(1).map((c) => [c.texto, c.detalle].filter(Boolean).join(" · "))));
+  const anteriores = [
+    ...d.impresiones.filter((f) => !impresionesVisibles.includes(f)).map((f) => ({
+      clave: `i${f.id}`, fecha: f.creadoAt, linea: resumenImpresion([f], d.modo),
+    })),
+    ...correos.filter((f) => !correosVisibles.includes(f)).map((f) => ({
+      clave: `c${f.id}`, fecha: f.creadoAt, linea: resumenCorreo(f),
+    })),
+  ].sort((a, b) => b.fecha.localeCompare(a.fecha));
+  return {
+    fecha: [ultimaImpresion?.creadoAt, ultimoCorreo?.creadoAt].filter(Boolean).sort().at(-1),
+    impresion: impresionesVisibles.length ? resumenImpresion(impresionesVisibles, d.modo) : null,
+    correo: principal ? { ...principal, detalle: [principal.detalle, ...otrosCorreos].filter(Boolean).join(" · ") || undefined } : null,
+    anteriores,
+  };
 }

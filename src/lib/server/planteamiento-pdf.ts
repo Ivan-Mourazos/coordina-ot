@@ -82,6 +82,7 @@ export interface FicheroPlanteamiento {
 
 export interface Planteamientos {
   ficheros: FicheroPlanteamiento[];
+  ilegibles?: string[];
   /** Por qué la lista puede no ser fiable (carpeta sin montar o sin
    *  configurar). null = se miró bien. Nunca lanza: esto se llama al pasar un
    *  pedido, y un disco que falla no puede impedirlo. */
@@ -121,17 +122,23 @@ export async function planteamientosDe(
   }
 
   const ficheros: FicheroPlanteamiento[] = [];
+  const ilegibles: string[] = [];
   for (const [, f] of [...porSufijo].sort(([a], [b]) => Number(a.slice(1)) - Number(b.slice(1)))) {
     try {
       const info = await leerPdf(new Uint8Array(await readFile(f.ruta)));
       ficheros.push({ ...f, paginas: info.paginas, todoA4: info.todoA4, tamanos: info.tamanos, texto: info.texto });
     } catch (e) {
       // Un PDF roto no se imprime ni tumba la lista: se anota y se sigue.
+      ilegibles.push(f.nombre);
       console.warn(`[planteamiento] no se pudo leer ${f.ruta}:`, (e as Error).message);
     }
   }
   return {
     ficheros,
-    aviso: enEntrada === null ? "No puedo leer la carpeta Planteamientos" : null,
+    ...(ilegibles.length ? { ilegibles } : {}),
+    aviso: [
+      enEntrada === null ? "No puedo leer la carpeta Planteamientos" : null,
+      ilegibles.length ? `No se pudo leer el PDF: ${ilegibles.join(", ")}` : null,
+    ].filter(Boolean).join(" · ") || null,
   };
 }

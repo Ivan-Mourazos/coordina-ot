@@ -126,6 +126,6 @@ test("elige por OF la comprobación más reciente, incluso si esa OF ya tiene st
 test("el historial y Reenviar excluyen stock, la cola de envío lo recoge", async () => {
   getDb().exec("INSERT INTO planteamiento_correo (tipo,pedido_id,ficheros,para,asunto,estado,creado_at,proximo_at) VALUES ('stock','P','[]','[]','Falta material','pendiente','2026','2026')");
   expect(leerCorreosDe("P")).toEqual([]);
-  expect(await reenviarUltimo("P", "ivan")).toBe(false);
+  expect(await reenviarUltimo("P", "ivan")).toMatchObject({ encolado: false, status: 404 });
   expect(correosParaEnviar(new Date("2027-01-01"))[0].asunto).toBe("Falta material");
 });

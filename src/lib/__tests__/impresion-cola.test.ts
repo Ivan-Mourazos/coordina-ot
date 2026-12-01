@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { Planteamientos } from "../server/planteamiento-pdf";
@@ -72,6 +72,29 @@ describe("al pasar el pedido", () => {
   it("sin planteamiento: se anota con el motivo", async () => {
     await cola.prepararImpresion("AR.26.00001", "ivan", T0, async () => ({ ficheros: [], aviso: "No puedo leer la carpeta Planteamientos" }));
     expect(cola.leerImpresionesDe("AR.26.00001")[0]).toMatchObject({ estado: "sin_planteamiento", error: "No puedo leer la carpeta Planteamientos" });
+  });
+
+  it("guarda un PDF ilegible como un fallo de impresión", async () => {
+    const nombre = "AR2605016-10.pdf";
+    const aviso = `No se pudo leer el PDF: ${nombre}`;
+    const r = await cola.prepararImpresion("AR.26.05016", "ivan", T0, async () =>
+      ({ ficheros: [], ilegibles: [nombre], aviso }));
+    expect(r).toEqual({ encolados: 0, manuales: [], aviso });
+    expect(cola.leerImpresionesDe("AR.26.05016")[0]).toMatchObject({ estado: "descartado", fichero: nombre });
+  });
+
+  it("dos reimpresiones simultáneas solo dejan una fila y una copia", async () => {
+    const pedido = "AR.26.05016";
+    const buscar = async () => pdfDe("AR2605016-10.pdf", true);
+    const carpeta = process.env.COORDINA_PLANTEAMIENTOS_COPIAS!;
+    const copias = () => existsSync(carpeta) ? readdirSync(carpeta).length : 0;
+    const antes = copias();
+    const reimprimir = () => cola.prepararImpresion(pedido, "ivan", T0, buscar, undefined, undefined, undefined, true);
+    const [primera, segunda] = await Promise.allSettled([reimprimir(), reimprimir()]);
+    expect(primera).toMatchObject({ status: "fulfilled", value: { encolados: 1 } });
+    expect(segunda).toMatchObject({ status: "rejected", reason: expect.any(cola.ImpresionPendiente) });
+    expect(cola.leerImpresionesDe(pedido)).toHaveLength(1);
+    expect(copias()).toBe(antes + 1);
   });
 });
 
@@ -176,6 +199,7 @@ describe("departamento de la impresora y comprobación", () => {
     const [f] = cola.leerImpresionesDe("AR.26.05016");
     expect(f.estado).toBe("descartado");
     expect(f.error).toMatch(/abortó/);
+    expect(f.error).not.toContain("IMPRESORA_");
   });
 
   it("si termina o sigue en cola, sí cuenta como enviado", async () => {

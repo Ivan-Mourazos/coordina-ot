@@ -7,7 +7,7 @@ import { esPedidoDePvc, partesDe, vaAdjunto } from "@/lib/planteamiento";
 import { planteamientosDe } from "@/lib/server/planteamiento-pdf";
 import { materialDeRps } from "@/lib/server/pvc-db";
 import { leerImpresionesDe, modoImpresion, puedeImprimirEnOt } from "@/lib/server/impresion-cola";
-import { copiasCorreo, leerCorreosDe, modoCorreo } from "@/lib/server/correo-cola";
+import { copiasCorreo, destinatariosCorreo, leerCorreosDe, modoCorreo } from "@/lib/server/correo-cola";
 import { getTablero } from "@/lib/data";
 import { soloConSesion } from "@/lib/server/sesion";
 import { avisoCaducidadSecreto } from "@/lib/server/graph-correo";
@@ -21,13 +21,13 @@ export const dynamic = "force-dynamic";
 
 /** El estado del correo, aparte y sin poder tumbar la respuesta: si su tabla
  *  fallara, el diálogo y la ficha siguen contando lo de la impresión. */
-async function correoDe(pedido: string) {
+async function correoDe(pedido: string, historial: boolean) {
   try {
     const modo = modoCorreo();
     // La vista previa usa los mismos autores y la misma regla que el pase;
     // no promete copias para autores desconocidos ni para quien ya va en «para».
     let cc: string[] = [];
-    if (modo === "activo") {
+    if (modo === "activo" && !historial) {
       try {
         const p = (await getTablero("ot")).pedidos.find((p) => p.codigo === pedido);
         cc = copiasCorreo(modo, p?.ofs.filter((of) => of.estado !== "anulada" && !of.ajenaOT).map((of) => of.autorId) ?? []);
@@ -37,7 +37,10 @@ async function correoDe(pedido: string) {
       }
     }
     // Para avisar al pasar de que el permiso de mandar correos caduca pronto.
-    return { modo, cc, envios: leerCorreosDe(pedido), caducaSecreto: modo === "off" ? null : avisoCaducidadSecreto() };
+    return {
+      modo, cc, envios: leerCorreosDe(pedido, historial), caducaSecreto: modo === "off" ? null : avisoCaducidadSecreto(),
+      ...(historial ? { para: destinatariosCorreo(modo) } : {}),
+    };
   } catch (e) {
     console.error(`[correo] no se pudo leer el estado de ${pedido}:`, (e as Error).message);
     return { modo: modoCorreo(), envios: [] };
@@ -84,6 +87,16 @@ export async function GET(req: Request) {
   const { searchParams } = new URL(req.url);
   const pedido = searchParams.get("pedido") ?? "";
   if (!esCodigoPedido(pedido)) return NextResponse.json({ error: "Pedido no válido" }, { status: 400 });
+  const sinCache = { headers: { "Cache-Control": "no-store" } };
+  if (searchParams.get("soloEnvios") === "1") {
+    const modo = modoCorreo();
+    return NextResponse.json({
+      modo: modoImpresion(),
+      puedeOt: puedeImprimirEnOt(),
+      impresiones: leerImpresionesDe(pedido, true),
+      correo: { modo, para: destinatariosCorreo(modo), envios: leerCorreosDe(pedido, true) },
+    }, sinCache);
+  }
   const { stockLona, sinComprobar } = stockDelPedido(pedido, searchParams.getAll("of"));
   const [{ ficheros, aviso }, rps, ofsLonaSinComprobar] = await Promise.all([
     planteamientosDe(pedido), materialDeRps(pedido), lonasSinComprobar(sinComprobar),
@@ -104,11 +117,11 @@ export async function GET(req: Request) {
       // solo: entonces los A5 y A3 se imprimen a mano, como antes.
       puedeOt: puedeImprimirEnOt(),
       aviso,
-      impresiones: leerImpresionesDe(pedido),
+      impresiones: leerImpresionesDe(pedido, true),
       stockLona,
       ofsLonaSinComprobar,
-      correo: await correoDe(pedido),
+      correo: await correoDe(pedido, searchParams.get("historial") === "1"),
     },
-    { headers: { "Cache-Control": "no-store" } },
+    sinCache,
   );
 }
