@@ -1,7 +1,7 @@
 [
   {
     "id": "2026-12-01",
-    "hasta": "61410d7",
+    "hasta": "c4af4a7",
     "cambios": [
       {
         "tipo": "arreglado",
@@ -41,6 +41,13 @@
         "apartado": "ot",
         "detalle": "Ya no se abren debajo empujando lo demás. Pincha si quieres que se queden abiertos para copiar una medida o mirar el parte.",
         "tanda": 3
+      },
+      {
+        "tipo": "mejor",
+        "titulo": "En «Dar por terminadas…» puedes marcar todas y pasar el pedido aunque no esté revisado",
+        "apartado": "ot",
+        "detalle": "Cada OF dice si está revisada o no, y antes de pasar te avisa de cuántas van sin revisar.",
+        "tanda": 4
       }
     ]
   },
