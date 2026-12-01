@@ -1,5 +1,29 @@
 [
   {
+    "id": "2026-12-01",
+    "hasta": "0b4ecbb",
+    "cambios": [
+      {
+        "tipo": "mejor",
+        "titulo": "En el Historial, cada OF en su panel con lo que hizo cada centro",
+        "apartado": "ot",
+        "tanda": 1
+      },
+      {
+        "tipo": "mejor",
+        "titulo": "En el Historial, cada OF en su panel con lo que hizo cada centro",
+        "apartado": "diseno",
+        "tanda": 1
+      },
+      {
+        "tipo": "mejor",
+        "titulo": "En el Historial, cada OF en su panel con lo que hizo cada centro",
+        "apartado": "impresion",
+        "tanda": 1
+      }
+    ]
+  },
+  {
     "id": "2026-11-30",
     "hasta": "37a0730",
     "cambios": [
