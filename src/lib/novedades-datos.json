@@ -1,7 +1,7 @@
 [
   {
     "id": "2026-12-01",
-    "hasta": "92539e6",
+    "hasta": "d8b3466",
     "cambios": [
       {
         "tipo": "nuevo",
@@ -14,6 +14,13 @@
         "apartado": "produccion",
         "detalle": "En las tareas de cada OF ves las mismas unidades que en Apryl, por ejemplo 60/100.",
         "tanda": 2
+      },
+      {
+        "tipo": "arreglado",
+        "titulo": "El Historial avisa si el planteamiento no se imprimió o el correo salió sin un PDF",
+        "apartado": "ot",
+        "detalle": "Y «Reenviar correo» manda los mismos PDF que el correo original.",
+        "tanda": 6
       },
       {
         "tipo": "mejor",
