@@ -1,5 +1,6 @@
 "use client";
 
+import { avisosNotas } from "@/lib/herramientas";
 import { useEffect, useState } from "react";
 import type { DocumentoRps } from "@/lib/historial";
 import {
@@ -243,6 +244,11 @@ export function PedidoBelenView({
   const [notasVivas, setNotasVivas] = useState<{ pedido: string; n: number } | null>(null);
   const cuentaNotas =
     notasVivas?.pedido === pedido.codigo ? notasVivas.n : notasCarga.tipo === "listo" ? notasCarga.datos : 0;
+  // «ENVIAR A PORTANOVA» y similares: van en lo alto de las notas y cuentan en
+  // la pestaña, que si no nadie la abre.
+  const avisos = avisosNotas(
+    pedido.ofs.map((o) => ({ codigo: o.of, textos: [o.articulo, o.descripcion, o.detalleLinea] })),
+  );
   const enDirecto = useEnDirecto(pedido.codigo);
   const enDirectoDe = (of: string) => enDirecto.filter((f) => f.of === of);
   // En la pestaña, cómo va lo asignado: lo peor manda, como en el tablero.
@@ -265,7 +271,12 @@ export function PedidoBelenView({
       label: "Material",
       extra: estadoMat === "sinReservar" ? "sin reservar" : estadoMat === "aMedias" ? "a medias" : estadoMat === "reservado" ? "reservado" : undefined,
     },
-    { id: "notas", label: "Notas", extra: cuentaNotas > 0 ? String(cuentaNotas) : undefined, marca: cuentaNotas > 0 },
+    {
+      id: "notas",
+      label: "Notas",
+      extra: cuentaNotas + avisos.length > 0 ? String(cuentaNotas + avisos.length) : undefined,
+      marca: cuentaNotas + avisos.length > 0,
+    },
     { id: "descontado", label: "Descontado", extra: descontado.tipo === "listo" && descontado.datos.length ? String(descontado.datos.length) : undefined },
   ];
   const SECCIONES = stock ? TODAS.filter((x) => x.id !== "documentos" && x.id !== "notas") : TODAS;
@@ -519,7 +530,13 @@ export function PedidoBelenView({
             Aquí ves las notas que Oficina Técnica pone <b className="text-text">«para todos»</b> y las tuyas. Lo que
             escribas lo lee todo el equipo.
           </p>
-          <NotasPedido pedido={pedido.codigo} miId={miId} operarios={[]} onCuenta={(n) => setNotasVivas({ pedido: pedido.codigo, n })} />
+          <NotasPedido
+            pedido={pedido.codigo}
+            miId={miId}
+            operarios={[]}
+            onCuenta={(n) => setNotasVivas({ pedido: pedido.codigo, n })}
+            avisos={avisos}
+          />
         </div>
       )}
 

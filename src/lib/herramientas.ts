@@ -155,6 +155,43 @@ export function esSacoPortanova(of: { codigoArticulo?: string }, cliente?: strin
   return ARTICULOS_SACO_PORTANOVA.has((of.codigoArticulo ?? "").trim().toUpperCase());
 }
 
+/** El portal de lona que FABRICA Portanova (Cristina, 01/12/2026, pedido
+ *  AR.26.05417): la lona se hace aquí y hay que mandársela a ellos, así que
+ *  quien la termine tiene que saberlo. En RPS es el artículo PORTALAUTO
+ *  («Portal de lona EAM - Enrollable autoportante motorizado»; sus 8 líneas
+ *  hasta hoy dicen PORTANOVA) o PORTALPLEA, el plegable, también suyo.
+ *
+ *  Donde no llega el código (la vista de Producción trae la descripción), por
+ *  el texto: un «portal de lona» que diga Portanova o autoportante (el mando del
+ *  portal también dice Portanova, y no es lona). Ninguna otra línea de
+ *  RPS lo dice. */
+const ARTICULOS_PORTAL_PORTANOVA: ReadonlySet<string> = new Set(["PORTALAUTO", "PORTALPLEA"]);
+
+export function esPortalPortanova(of: {
+  codigoArticulo?: string | null;
+  textos?: readonly (string | null | undefined)[];
+}): boolean {
+  if (ARTICULOS_PORTAL_PORTANOVA.has((of.codigoArticulo ?? "").trim().toUpperCase())) return true;
+  return (of.textos ?? []).some((t) => !!t && /PORTAL\s+DE\s+LONA/i.test(t) && /PORTANOVA|AUTOPORTANTE/i.test(t));
+}
+
+/** Un aviso fijo en lo alto de las notas del pedido: sale de los datos de RPS,
+ *  no lo escribe nadie y no se borra. */
+export interface AvisoNotas {
+  titulo: string;
+  detalle?: string;
+}
+
+/** Los avisos de las notas de un pedido a partir de sus OF. Hoy solo uno:
+ *  «ENVIAR A PORTANOVA». La web no lo escribe en el planteamiento: lo pone a
+ *  mano el técnico autor del pedido (Iván, 01/12/2026). */
+export function avisosNotas(
+  ofs: readonly { codigo: string; codigoArticulo?: string | null; textos?: readonly (string | null | undefined)[] }[],
+): AvisoNotas[] {
+  if (!ofs.some(esPortalPortanova)) return [];
+  return [{ titulo: "Enviar a Portanova", detalle: "Hay que indicarlo en el planteamiento." }];
+}
+
 /** Una lona perimetral de abrigo de muelle de SYSTEM DOCK, S.L., que aquella
  *  web plantea como modelo de Puertas. Se reconoce por la descripción de la OF,
  *  «LONA PERIMETRAL 10400X550 (ESTANDAR)»: desde 2025 son 61 líneas y todas de

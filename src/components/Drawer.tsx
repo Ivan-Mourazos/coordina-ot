@@ -54,7 +54,7 @@ import { LineaTiempoPedido } from "./LineaTiempoPedido";
 import { NotasPedido } from "./NotasPedido";
 import { AcentoBloque } from "./AcentoBloque";
 import { AvisoParteNuevo } from "./AvisoParteNuevo";
-import { botonPlantear } from "@/lib/herramientas";
+import { avisosNotas, botonPlantear } from "@/lib/herramientas";
 import { MenuAccionesOF } from "./MenuAccionesOF";
 import { tintaSobre } from "@/lib/tinta";
 import { IconoCaja, IconoEtiqueta, IconoFabrica } from "./Iconos";
@@ -1014,6 +1014,14 @@ export function Drawer({
             pedido={pedido.codigo}
             miId={miId}
             operarios={operarios}
+            avisos={avisosNotas([
+              ...pedido.ofs.map((o) => ({
+                codigo: o.codigo,
+                codigoArticulo: o.codigoArticulo,
+                textos: [o.descripcion, o.detalleVenta],
+              })),
+              ...(pedido.ofsFuera ?? []).map((o) => ({ codigo: o.codigo, textos: [o.descripcion] })),
+            ])}
           />
 
           {/* Lo que RPS tiene colgado: la rotulación, el planteamiento y las

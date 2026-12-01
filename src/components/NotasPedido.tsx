@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Operario } from "@/lib/types";
+import type { AvisoNotas } from "@/lib/herramientas";
 import {
   NOTA_MAX,
   fmtCuandoNota,
@@ -38,6 +39,7 @@ export function NotasPedido({
   operarios,
   soloLectura: soloLecturaProp = false,
   onCuenta,
+  avisos = [],
 }: {
   /** CÓDIGO del pedido ("AR.26.03914"), no su id interno: es lo que sobrevive
    *  al paso al Historial, donde el id cambia. */
@@ -48,6 +50,9 @@ export function NotasPedido({
   soloLectura?: boolean;
   /** Cuántas notas vivas hay, cada vez que cambia (la pestaña de Belén la enseña). */
   onCuenta?: (vivas: number) => void;
+  /** Avisos fijos que salen de los datos del pedido, no de nadie que los
+   *  escriba («ENVIAR A PORTANOVA»). Van encima del hilo y no se borran. */
+  avisos?: readonly AvisoNotas[];
 }) {
   // La cuenta de Dirección (contexto) y el Historial (prop) cierran lo mismo,
   // salvo para Dirección, que sí escribe notas (16/11/2026).
@@ -237,6 +242,26 @@ export function NotasPedido({
           </button>
         )}
       </div>
+
+      {avisos.length > 0 && (
+        <ul className={`${vacio ? "mt-2" : ""} mb-2 space-y-1.5`}>
+          {avisos.map((a) => (
+            <li
+              key={a.titulo}
+              role="note"
+              className="relative overflow-hidden rounded-lg bg-amber-100 py-2 pl-4 pr-3 dark:bg-amber-950/60"
+            >
+              <span aria-hidden="true" className="absolute inset-y-0 left-0 w-1 bg-amber-600 dark:bg-amber-400" />
+              <p className="text-[13px] font-bold uppercase tracking-wide text-amber-900 dark:text-amber-200">
+                ⚠ {a.titulo}
+              </p>
+              {a.detalle && (
+                <p className="mt-0.5 text-[11.5px] leading-snug text-amber-900/90 dark:text-amber-100/90">{a.detalle}</p>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
 
       {/* Tres estados que NO se pueden confundir: aún no lo sé, falló, y no hay
           ninguna. Con el error delante no se dice ni "Cargando" ni "Sin notas":
