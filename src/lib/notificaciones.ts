@@ -277,8 +277,12 @@ function situacionAviso(item: NotifItem): string {
   // apagaría también el de mañana. Su `clave` (`nota:<id>`) sí es única.
   // El parte re-escaneado, igual: su `clave` lleva la marca del escaneo, así que
   // quitar el aviso de hoy no se traga el de un re-escaneo posterior.
-  if (item.tipo === "notaNueva" || item.tipo === "parteNuevo")
-    return `${item.pedido.id}:${item.tipo}:${item.clave ?? ""}`;
+  //
+  // La nota, además, SIN el pedido: su id ya es único, y el pedido cambia de id
+  // al pasar a Producción (sale del tablero y la nota se cuelga de
+  // `pedidoFueraDelTablero`). Con él dentro, la nota ya leída volvía a sonar.
+  if (item.tipo === "notaNueva") return `${item.tipo}:${item.clave ?? ""}`;
+  if (item.tipo === "parteNuevo") return `${item.pedido.id}:${item.tipo}:${item.clave ?? ""}`;
   const ofs = item.ofs
     .map((o) => o.id)
     .sort()
@@ -314,8 +318,16 @@ function partesDescarte(clave: string): { seccion: SeccionId; situacion: string 
   const corte = clave.indexOf(":");
   const cabeza = corte < 0 ? "" : clave.slice(0, corte);
   return esSeccionId(cabeza)
-    ? { seccion: cabeza, situacion: clave.slice(corte + 1) }
-    : { seccion: SECCION_POR_DEFECTO, situacion: clave };
+    ? { seccion: cabeza, situacion: sinPedidoSiEsNota(clave.slice(corte + 1)) }
+    : { seccion: SECCION_POR_DEFECTO, situacion: sinPedidoSiEsNota(clave) };
+}
+
+/** Los descartes de nota guardados antes del 01/12/2026 llevan el id del
+ *  pedido delante (`<pedido>:notaNueva:nota:<id>`); se leen sin él para que
+ *  sigan apagando la misma nota. */
+function sinPedidoSiEsNota(situacion: string): string {
+  const i = situacion.indexOf("notaNueva:");
+  return i > 0 ? situacion.slice(i) : situacion;
 }
 
 /** Los descartes que deja abrir un pedido: sus avisos deducidos, todos.

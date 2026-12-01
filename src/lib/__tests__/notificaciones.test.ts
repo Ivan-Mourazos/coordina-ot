@@ -5,6 +5,7 @@ import {
   descartesDePedido,
   esDescartable,
   identidadAviso,
+  pedidoFueraDelTablero,
   type AvisoSuelto,
 } from "../notificaciones";
 import type { OF, Pedido } from "../types";
@@ -309,6 +310,25 @@ describe("avisos de nota", () => {
     // no, volvería a apagar un aviso con esa misma identidad.
     const { vigentes } = aplicarDescartes(items, ["1:notaNueva:nota:n1"]);
     expect(vigentes).toEqual([]);
+  });
+
+  it("una nota vista sigue apagada cuando el pedido pasa a Producción", () => {
+    // Al pasar, el pedido sale del tablero y la nota se cuelga de un pedido
+    // sustituto (`pedidoFueraDelTablero`), con otro id. Con el id del pedido
+    // en la identidad, la nota ya leída volvía a sonar.
+    const enTablero = agruparAvisos([nota("n1", "x")]);
+    const fuera = agruparAvisos([{ ...nota("n1", "x"), pedido: pedidoFueraDelTablero(p.codigo) }]);
+    const descartes = aplicarDescartes(enTablero, [identidadAviso(enTablero[0], "ot")], "ot").vigentes;
+    const r = aplicarDescartes(fuera, descartes, "ot");
+    expect(r.visibles).toEqual([]);
+    expect(r.vigentes).toHaveLength(1);
+  });
+
+  it("los descartes de nota guardados con el id del pedido siguen valiendo", () => {
+    const fuera = agruparAvisos([{ ...nota("n1", "x"), pedido: pedidoFueraDelTablero(p.codigo) }]);
+    const r = aplicarDescartes(fuera, ["ot:1:notaNueva:nota:n1"], "ot");
+    expect(r.visibles).toEqual([]);
+    expect(r.vigentes).toEqual(["ot:1:notaNueva:nota:n1"]);
   });
 });
 
