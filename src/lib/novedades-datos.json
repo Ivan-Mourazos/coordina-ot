@@ -1,7 +1,7 @@
 [
   {
     "id": "2026-12-01",
-    "hasta": "ac0bbf4",
+    "hasta": "61410d7",
     "cambios": [
       {
         "tipo": "arreglado",
@@ -27,6 +27,20 @@
         "titulo": "En el Historial, cada OF en su panel con lo que hizo cada centro",
         "apartado": "impresion",
         "tanda": 1
+      },
+      {
+        "tipo": "mejor",
+        "titulo": "La ficha del pedido enseña arriba los comentarios del comercial y de Producción",
+        "apartado": "ot",
+        "detalle": "Cada uno en una línea, debajo de los datos del pedido. Pasa el ratón para leerlo entero.",
+        "tanda": 3
+      },
+      {
+        "tipo": "mejor",
+        "titulo": "La descripción y el material de cada OF se leen al pasar el ratón",
+        "apartado": "ot",
+        "detalle": "Ya no se abren debajo empujando lo demás. Pincha si quieres que se queden abiertos para copiar una medida o mirar el parte.",
+        "tanda": 3
       }
     ]
   },
