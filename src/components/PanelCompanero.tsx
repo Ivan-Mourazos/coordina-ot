@@ -11,6 +11,9 @@ import { LiveDot } from "./LiveBadge";
 import { RelojVivo } from "./RelojVivo";
 import { BotonCerrarPanel, PanelFlotante } from "./PanelFlotante";
 import { tintaSobre } from "@/lib/tinta";
+import type { FacetRevision } from "@/lib/revision";
+import { LineaRevisar } from "./LineaRevisar";
+import { SoloLecturaProvider } from "./SoloLectura";
 
 /** El trabajo de un compañero: sus fases EN LISTA, una debajo de otra y cada
  *  una en su bloque con relieve, con una línea por pedido.
@@ -29,6 +32,8 @@ export function PanelCompanero({
   facets,
   seccion,
   live,
+  porRevisar = [],
+  operarios = [],
   onOpen,
   onCerrar,
   onFichar,
@@ -42,6 +47,10 @@ export function PanelCompanero({
    *  columnas (ver `ordenFases` en lib/secciones.ts). */
   seccion: Seccion;
   live: LiveInfo | null;
+  /** Lo que le toca revisar (por_revisar o en_revision a su nombre). */
+  porRevisar?: FacetRevision[];
+  /** Para el avatar del autor en cada línea de «Por revisar». */
+  operarios?: Operario[];
   onOpen: (f: Facet) => void;
   onCerrar: () => void;
   onFichar: (ofIds: string[], rol: Rol) => void;
@@ -55,6 +64,9 @@ export function PanelCompanero({
   const grupos = agruparPorFase(facets, seccion);
   const conItems = grupos.filter((g) => g.items.length > 0);
   const nOFs = facets.reduce((n, f) => n + f.ofs.length, 0);
+  // La ficha se abre por el pedido: el resto del Facet no se usa al abrir.
+  const abrirRevision = (f: FacetRevision) =>
+    onOpen({ pedido: f.pedido, locationId: null, ofs: f.ofs, atrasado: false });
 
   return (
     <PanelFlotante titulo={operario.nombre} onCerrar={onCerrar}>
@@ -85,8 +97,39 @@ export function PanelCompanero({
         <BotonCerrarPanel className="ml-auto" />
       </div>
 
+      {/* Lo que le toca revisar, delante como en tu zona («Te toca revisar»):
+          la tarjeta ya lo contaba («N rev») y aquí no salía. Misma línea que
+          la tuya, con el avatar del autor; en solo lectura para que no
+          aparezca «Empezar revisión» sobre la revisión de otro. */}
+      {porRevisar.length > 0 && (
+        <section className="bloque-3d mb-2.5 rounded-xl p-2.5" style={{ background: fondoGrupo(ROL.revisar.relleno) }}>
+          <h3 className="mb-1 flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wide" style={{ color: "var(--fase-revision-texto)" }}>
+            <span className="size-1.5 rounded-full" style={{ background: ROL.revisar.color }} />
+            Por revisar · {porRevisar.length}
+          </h3>
+          <SoloLecturaProvider value={true}>
+            <div className="filas-alineadas flex flex-col gap-1">
+              {porRevisar.map((f) => (
+                <LineaRevisar
+                  key={f.pedido.id}
+                  facet={f}
+                  miId={operario.id}
+                  operarios={operarios}
+                  onOpen={() => abrirRevision(f)}
+                  onEmpezar={() => {}}
+                  onFichar={onFichar}
+                  onDesficharVarias={onDesficharVarias}
+                />
+              ))}
+            </div>
+          </SoloLecturaProvider>
+        </section>
+      )}
+
       {conItems.length === 0 ? (
+        porRevisar.length > 0 ? null : (
         <p className="py-2 text-[11px] text-text-muted">Sin pedidos asignados.</p>
+        )
       ) : (
         // Las fases EN LISTA, una debajo de otra y cada una en su bloque con
         // relieve. En columnas repartidas el ancho no daba: el cliente del

@@ -12,7 +12,7 @@ import { Logo } from "./Logo";
 import { ViewSwitcher, VISTAS, type Vista } from "./ViewSwitcher";
 import { FilterBar, type VistaFiltrable } from "./FilterBar";
 import { ZonaPersonal } from "./ZonaPersonal";
-import { facetsQueReviso } from "@/lib/revision";
+import { facetsQueReviso, type FacetRevision } from "@/lib/revision";
 import { partirEquipo, type ItemCarga } from "@/lib/equipo";
 import { FaseFlyout } from "./FaseFlyout";
 import { Bandeja, type Agrupacion } from "./Bandeja";
@@ -1051,11 +1051,16 @@ export function Board({
   // en el pedido de otro saldría como libre.
   const equipo = useMemo(() => {
     const revisiones = new Map<string, ItemCarga[]>();
+    // Los pedidos enteros, para el bloque «Por revisar» de su panel: la
+    // tarjeta decía «3 rev» y al abrirla no salía ninguno.
+    const porRevisar = new Map<string, FacetRevision[]>();
     for (const o of operarios) {
       if (o.id === (espectador ? null : miId)) continue;
+      const suyas = facetsQueReviso(procesados, o.id);
+      porRevisar.set(o.id, suyas);
       revisiones.set(
         o.id,
-        facetsQueReviso(procesados, o.id).map((f) => ({ id: f.pedido.id, atrasado: estaAtrasado(f.pedido, hoy) })),
+        suyas.map((f) => ({ id: f.pedido.id, atrasado: estaAtrasado(f.pedido, hoy) })),
       );
     }
     const carga = (id: string) => (facetsByLoc.get(id)?.length ?? 0) + (revisiones.get(id)?.length ?? 0);
@@ -1063,7 +1068,7 @@ export function Board({
       operarios.filter((o) => o.id !== (espectador ? null : miId)),
       (id) => carga(id) > 0 || liveByOp.has(id),
     );
-    return { conTrabajo, libres, revisiones };
+    return { conTrabajo, libres, revisiones, porRevisar };
   }, [operarios, miId, espectador, facetsByLoc, liveByOp, procesados, hoy]);
 
   // Qué lista se está mirando. Hace falta AQUÍ —y no solo abajo, donde se pinta
@@ -3252,6 +3257,8 @@ export function Board({
                     // Donde no se revisa, ni el «N rev»: las OF que quedaron
                     // con revisor de antes se cierran con «Finalizar todo».
                     revisiones={laSeccion.sinRevision ? [] : (equipo.revisiones.get(op.id) ?? [])}
+                    porRevisar={laSeccion.sinRevision ? [] : (equipo.porRevisar.get(op.id) ?? [])}
+                    operarios={operarios}
                     seccion={laSeccion}
                     live={liveByOp.get(op.id) ?? null}
                     expanded={expandedId === op.id}

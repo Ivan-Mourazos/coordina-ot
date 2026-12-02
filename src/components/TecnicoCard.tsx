@@ -10,6 +10,7 @@ import { RelojVivo } from "./RelojVivo";
 import type { LiveInfo } from "./Board";
 import { agruparPorFase } from "@/lib/fases-tablero";
 import { bloquesDeCarga, type ItemCarga } from "@/lib/equipo";
+import type { FacetRevision } from "@/lib/revision";
 import type { Seccion } from "@/lib/secciones";
 import { tintaSobre } from "@/lib/tinta";
 import type { FueraHoy } from "@/lib/disponibilidad";
@@ -23,6 +24,8 @@ export const TecnicoCard = memo(function TecnicoCard({
   operario,
   facets,
   revisiones,
+  porRevisar = [],
+  operarios = [],
   seccion,
   live,
   expanded,
@@ -44,6 +47,10 @@ export const TecnicoCard = memo(function TecnicoCard({
   facets: Facet[];
   /** Pedidos que le toca revisar (por_revisar o en_revision a su nombre). */
   revisiones: ItemCarga[];
+  /** Los mismos pedidos enteros, para el bloque «Por revisar» del panel. */
+  porRevisar?: FacetRevision[];
+  /** Para el avatar del autor en cada línea de «Por revisar». */
+  operarios?: Operario[];
   /** De qué sección es lo que se está pintando. De ella sale el ORDEN de las
    *  columnas (ver `ordenFases` en lib/secciones.ts). */
   seccion: Seccion;
@@ -222,6 +229,8 @@ export const TecnicoCard = memo(function TecnicoCard({
           facets={facets}
           seccion={seccion}
           live={live}
+          porRevisar={porRevisar}
+          operarios={operarios}
           onOpen={onOpen}
           onCerrar={onClose}
           onFichar={onFichar}
