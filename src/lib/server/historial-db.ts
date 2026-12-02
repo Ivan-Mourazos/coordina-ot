@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import sql from "mssql";
 import { agruparTiemposPorCentro, centroDeTareaHistorial, claveTareaHistorial, type FilaTiempoCentro } from "../historial-centros";
 import { filtrarIndice, normalizaBusqueda, ordenarIndice, type BaseHistorial, type IndiceHistorial } from "../historial-indice";
-import { seleccionarHistorial, type HistorialParcial } from "../historial-parcial";
+import { anadirPasadosFueraDeLista, seleccionarHistorial, type HistorialParcial } from "../historial-parcial";
 import { indiceSiListo } from "./historial-indice";
 import { SECCIONES, recursosSql, seccionDe, type SeccionId } from "../secciones";
 import { getPool } from "./db";
@@ -99,13 +99,18 @@ export async function leerHistorialPagina(
   const pasados = leerPasados(seccion);
   const { pendientes, parciales } = seleccionarHistorial(tablero, pasados);
   f = { ...f, pendientes: [...(f.pendientes ?? []), ...pendientes] };
-  const indiceParcial = parciales.size ? await indiceDeParciales(seccion, parciales, tablero) : undefined;
-  if (ES_MOCK) return paginaMock(f, pasados, parciales, indiceParcial, tablero);
-
   // Con la lista en memoria ya hecha (la construye la ruta o el arranque), se
   // filtra ahí: sin los 3,8 s de recalcular toda la historia en cada página.
-  // Sin ella, la consulta de siempre.
-  const enMemoria = indiceSiListo();
+  // Sin ella, la consulta de siempre, que lee RPS al momento y no necesita
+  // rescatar nada.
+  const enMemoria = ES_MOCK ? null : indiceSiListo();
+  if (enMemoria) {
+    let enSeccion: Set<string> | undefined;
+    const tiene = (p: string) => (enSeccion ??= new Set(enMemoria.base[seccion].map((b) => b.pedido))).has(p);
+    anadirPasadosFueraDeLista({ at: enMemoria.at, tiene }, pasados, pendientes, parciales);
+  }
+  const indiceParcial = parciales.size ? await indiceDeParciales(seccion, parciales, tablero) : undefined;
+  if (ES_MOCK) return paginaMock(f, pasados, parciales, indiceParcial, tablero);
   if (enMemoria) return paginaDesdeIndice(enMemoria, f, pasados, parciales, indiceParcial);
 
   const { clausulas, params } = construirFiltros(f);
@@ -241,6 +246,14 @@ async function indiceDeParciales(
         personas.get(p.codigo)?.add(String(OPERARIOS.findIndex((o) => o.id === of.autorId)));
       }
     }
+  }
+  // Los pasados que ya no están en el tablero (ver `anadirPasadosFueraDeLista`):
+  // cliente, familias y textos los rellena la consulta de abajo.
+  for (const pedido of parciales.keys()) {
+    if (info.has(pedido)) continue;
+    info.set(pedido, { cliente: null, negocio: null, ciudadEntrega: null, familias: [], ordenes: [...parciales.get(pedido)!.ordenes].join(" "), textos: "" });
+    textos.set(pedido, new Set());
+    personas.set(pedido, new Set());
   }
   if (!ES_MOCK) {
     const pool = await getPool();

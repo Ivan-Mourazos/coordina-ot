@@ -102,6 +102,35 @@ test("un cierre individual entra aunque el pedido aún no exista en la instantá
   expect(pagina.pedidos).toMatchObject([{ pedido, nOf: 1, minutos: 12 }]);
 });
 
+test("un pedido pasado que aún no está en la lista sale al momento, siga o no en el tablero", async () => {
+  // AR.26.05852 (02/12/2026): habilitado en RPS y pasado enseguida, antes del
+  // siguiente refresco de la lista. Salió del tablero y no salía en ningún sitio.
+  const nuevo = "AR.26.00003";
+  const ahora = Date.parse(at);
+  indiceSiListo.mockReturnValue({ ...indiceSiListo(), at: ahora - 10 * 60_000 });
+  leerPedidosPasados.mockReturnValue(new Map([[nuevo, { at, operarioId: "ana", ofIds: [`${pasada}:1`, `${restante}:1`] }]]));
+  consultar.mockImplementation((sql: string, params: Map<string, unknown>) => {
+    if (params.has("ofParciales")) return filas.map((f) => ({ ...f, pedido: nuevo }));
+    if (sql.includes("SUM(i.ExecutionTime)")) return filas.map((f) => ({ ...f, pedido: nuevo }));
+    return [];
+  });
+
+  const pasado = vivo({ id: nuevo, codigo: nuevo, situacion: "completado", ofs: [of(pasada, { estado: "aprobada" }), of(restante, { estado: "aprobada" })] });
+  for (const tablero of [[], [pasado]]) {
+    const pagina = await leerHistorialPagina({ page: 0 }, tablero);
+    expect(pagina.pedidos.map((p) => p.pedido)).toEqual([nuevo, completo]);
+    expect(pagina.pedidos[0]).toMatchObject({ nOf: 2, pasadoAt: at, cliente: "Cliente" });
+  }
+});
+
+test("un pase antiguo que falta en la lista no se rescata", async () => {
+  const nuevo = "AR.26.00003";
+  indiceSiListo.mockReturnValue({ ...indiceSiListo(), at: Date.parse(at) + 2 * 3_600_000 });
+  leerPedidosPasados.mockReturnValue(new Map([[nuevo, { at, operarioId: "ana", ofIds: [`${pasada}:1`] }]]));
+  expect((await leerHistorialPagina({ page: 0 }, [])).pedidos.map((p) => p.pedido)).toEqual([completo]);
+  expect(consultar.mock.calls.some(([, params]) => params.has("ofParciales"))).toBe(false);
+});
+
 test("si solo cerró RPS o no se pasó ninguna OF, el pedido pendiente queda fuera", async () => {
   const indice: IndiceHistorial = indiceSiListo();
   const actual = vivo();

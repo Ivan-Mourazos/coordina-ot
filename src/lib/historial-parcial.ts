@@ -52,3 +52,32 @@ export function seleccionarHistorial(
   }
   return { pendientes, parciales };
 }
+
+/** Margen por detrás de la lista: un pedido que falta en ella se creó después
+ *  de construirla (o mientras), así que su pase no puede ser mucho anterior.
+ *  Lo más viejo es otra cosa (un pedido borrado en RPS) y no se busca. */
+const MARGEN_LISTA_MS = 3_600_000;
+
+/** Los pedidos pasados que la lista en memoria todavía no conoce.
+ *
+ *  La lista se rehace cada 30 min; un pedido que RPS habilita y se pasa en ese
+ *  rato no está en ella. Al pasarlo sale del tablero, así que tampoco entra por
+ *  `seleccionarHistorial`, y no salía en ningún sitio hasta el siguiente
+ *  refresco (AR.26.05852, 02/12/2026). Entran como parciales con las OF del
+ *  pase: es lo que se pasó. Añade a `parciales`. */
+export function anadirPasadosFueraDeLista(
+  lista: { at: number; tiene: (pedido: string) => boolean },
+  pases: ReadonlyMap<string, Pase>,
+  pendientes: readonly string[],
+  parciales: Map<string, HistorialParcial>,
+): void {
+  const vivos = new Set(pendientes);
+  for (const [pedido, pase] of pases) {
+    if (vivos.has(pedido) || parciales.has(pedido)) continue;
+    const at = Date.parse(pase.at);
+    // La fecha antes que `tiene`: así la lista solo se mira con algún pase reciente.
+    if (!Number.isFinite(at) || at < lista.at - MARGEN_LISTA_MS || lista.tiene(pedido)) continue;
+    const ordenes = new Set((pase.ofIds ?? []).flatMap((id) => partirOfId(id)?.of ?? []));
+    if (ordenes.size) parciales.set(pedido, { ordenes, at: pase.at, operarioId: pase.operarioId });
+  }
+}
