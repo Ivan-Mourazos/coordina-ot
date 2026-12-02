@@ -93,7 +93,7 @@ describe("lo que dice el diálogo de pasar", () => {
       .toBe("AR2605099-10.pdf lleva una página que no es A4: al pasar se abrirá el cuadro de imprimir");
   });
   it("sin planteamiento", () => {
-    expect(textoAntesDePasar({ ...base, ficheros: [] })).toBe("No encuentro el planteamiento en Planteamientos: se pasará sin imprimir");
+    expect(textoAntesDePasar({ ...base, ficheros: [] })).toBe("No encuentro el planteamiento en ACOPLA: se pasará sin imprimir");
   });
   it("carpeta ilegible", () => {
     expect(textoAntesDePasar({ ...base, ficheros: [], aviso: "No puedo leer la carpeta Planteamientos" }))
@@ -123,7 +123,7 @@ describe("lo que cuenta el Historial", () => {
   });
   it("manual y sin planteamiento", () => {
     expect(textoImpresion({ ...fila, estado: "manual" })).toBe("Impresión a mano: AR2605016-10.pdf lleva páginas que no son A4");
-    expect(textoImpresion({ ...fila, estado: "sin_planteamiento", fichero: null })).toBe("Se pasó sin planteamiento en Planteamientos");
+    expect(textoImpresion({ ...fila, estado: "sin_planteamiento", fichero: null })).toBe("Se pasó sin planteamiento en ACOPLA");
   });
 });
 

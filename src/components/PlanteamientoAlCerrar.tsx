@@ -47,7 +47,7 @@ export function PlanteamientoAlCerrar({
         <section className="rounded-2xl bg-[var(--recuadro)] p-3">
           <h4 className="mb-1.5 text-[11px] font-semibold text-text-muted">Impresión</h4>
           {vista.ficheros.length === 0 ? (
-            <p className="text-text">{vista.aviso ?? "No encuentro el planteamiento en Planteamientos"}: no se imprimirá nada.</p>
+            <p className="text-text">{vista.aviso ?? "No encuentro el planteamiento en ACOPLA"}: no se imprimirá nada.</p>
           ) : (
             <>
               <p className="mb-1 text-text-muted">Qué PDF se imprimen con esta OF:</p>

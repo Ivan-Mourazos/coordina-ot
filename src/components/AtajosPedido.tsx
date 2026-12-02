@@ -14,22 +14,22 @@ import { AbrirCad } from "./AbrirCad";
 const BOTON_PLANTEAR: Record<ModoPlantear, { texto: string; ayuda: string; color: string }> = {
   plantear: {
     texto: "Plantear",
-    ayuda: "Abre Planteamientos con este pedido cargado, en otra pestaña",
+    ayuda: "Abre ACOPLA con este pedido cargado, en otra pestaña",
     color: `boton-3d ${ROL.plantear.solido}`,
   },
   corregir: {
     texto: "Corregir",
-    ayuda: "Abre Planteamientos para corregir lo devuelto, en otra pestaña",
+    ayuda: "Abre ACOPLA para corregir lo devuelto, en otra pestaña",
     color: "boton-3d bg-red-600 text-white hover:bg-red-700",
   },
   revisar: {
     texto: "Revisar",
-    ayuda: "Abre Planteamientos para revisarlo, en otra pestaña",
+    ayuda: "Abre ACOPLA para revisarlo, en otra pestaña",
     color: `boton-3d ${ROL.revisar.solido}`,
   },
   abrir: {
     texto: "Abrir",
-    ayuda: "Abre este pedido en Planteamientos, en otra pestaña",
+    ayuda: "Abre este pedido en ACOPLA, en otra pestaña",
     color: "chip-3d text-text",
   },
 };

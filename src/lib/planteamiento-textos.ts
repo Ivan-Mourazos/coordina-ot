@@ -44,7 +44,7 @@ const pags = (n: number) => `${n} ${n === 1 ? "pág." : "págs."}`;
 export function textoAntesDePasar(d: VistaPlanteamiento): string | null {
   if (d.modo === "off") return null;
   if (d.ficheros.length === 0) {
-    return `${d.aviso ?? "No encuentro el planteamiento en Planteamientos"}: se pasará sin imprimir`;
+    return `${d.aviso ?? "No encuentro el planteamiento en ACOPLA"}: se pasará sin imprimir`;
   }
   // Con las medidas de cada página, qué sale en cada impresora lo enseña el
   // resumen de debajo (RepartoImpresion); aquí, solo el encabezado.
@@ -89,7 +89,7 @@ export function textoImpresion(f: FilaImpresion): string {
         ? `Para imprimir a mano: ${f.fichero}${detalleParte(f)}`
         : `Impresión a mano: ${f.fichero} lleva páginas que no son A4`;
     case "sin_planteamiento":
-      return "Se pasó sin planteamiento en Planteamientos";
+      return "Se pasó sin planteamiento en ACOPLA";
     case "descartado":
       // Con el motivo: «descartado» a secas no dice qué hacer.
       return `No se imprimió ${f.fichero ?? ""}${f.error ? `: ${f.error}` : ""}`;
