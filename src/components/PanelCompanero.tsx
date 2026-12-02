@@ -101,6 +101,9 @@ export function PanelCompanero({
           la tarjeta ya lo contaba («N rev») y aquí no salía. Misma línea que
           la tuya, con el avatar del autor; en solo lectura para que no
           aparezca «Empezar revisión» sobre la revisión de otro. */}
+      {/* UN solo `filas-alineadas` para «Por revisar» y las fases: con uno por
+          bloque, cada cual calculaba su columna de familias y no casaban. */}
+      <div className="filas-alineadas">
       {porRevisar.length > 0 && (
         <section className="bloque-3d mb-2.5 rounded-xl p-2.5" style={{ background: fondoGrupo(ROL.revisar.relleno) }}>
           <h3 className="mb-1 flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wide" style={{ color: "var(--fase-revision-texto)" }}>
@@ -108,7 +111,7 @@ export function PanelCompanero({
             Por revisar · {porRevisar.length}
           </h3>
           <SoloLecturaProvider value={true}>
-            <div className="filas-alineadas flex flex-col gap-1">
+            <div className="flex flex-col gap-1">
               {porRevisar.map((f) => (
                 <LineaRevisar
                   key={f.pedido.id}
@@ -136,7 +139,7 @@ export function PanelCompanero({
         // pedido se recortaba o desaparecía, y aquí se viene justo a ver en qué
         // anda un compañero. A lo ancho solo caben tres o cuatro fases; a lo
         // largo caben todas, y el panel ya tiene su propio scroll.
-        <div className="filas-alineadas flex flex-col gap-2.5">
+        <div className="flex flex-col gap-2.5">
           {conItems.map((g) => (
             // Caja tintada del color de la fase y cabecera en su tinta: las
             // filas destacan sobre ella (ver `fondoGrupo`).
@@ -167,6 +170,7 @@ export function PanelCompanero({
           ))}
         </div>
       )}
+      </div>
     </PanelFlotante>
   );
 }

@@ -87,6 +87,9 @@ export function LineaRevisar({
   return (
     <div
       onClick={() => onOpen(pedido)}
+      // Cuenta para el ancho de la columna de familias de toda la lista
+      // (ver `.filas-alineadas` en globals.css), como PedidoLinea.
+      data-familias={Math.min(familias.length, 8)}
       {...resumen.handlers}
       // La prioridad, como en las demás filas de los paneles (11/11/2026).
       style={{ borderLeftColor: bordePrioridad(pedido.prioridad), "--borde-prioridad": bordePrioridad(pedido.prioridad) } as CSSProperties}
@@ -110,7 +113,12 @@ export function LineaRevisar({
           El texto «Revisando / Por empezar» ya no sale en esta fila: la columna
           dice que te toca a ti y el botón («Revisar» vs «Reanudar») indica el
           estado (Iván, 27/11/2026). */}
-      <div className="grid h-5 items-center gap-x-1.5 grid-cols-[minmax(5rem,max-content)_3.5rem_minmax(0,26rem)_auto_minmax(max-content,1fr)] @max-[34rem]:grid-cols-[minmax(5rem,max-content)_3.5rem_minmax(0,26rem)_auto_minmax(max-content,1fr)] @max-[30rem]:flex @max-[30rem]:items-center @max-[30rem]:gap-1.5">
+      {/* Las MISMAS seis columnas que PedidoLinea (código, familias, cliente,
+          fecha, OF, botones) y con sus mismos anchos: en el panel de un
+          compañero «Por revisar» va encima de sus fases y, con otra rejilla,
+          la fecha y la cuenta de OF no caían debajo de las de las demás filas
+          (Iván, 02/12/2026). */}
+      <div className="grid h-5 items-center gap-x-1.5 grid-cols-[var(--fila-col-codigo,minmax(5rem,max-content))_var(--fila-col-familias,3.5rem)_minmax(0,26rem)_auto_auto_minmax(max-content,1fr)] @max-[34rem]:grid-cols-[var(--fila-col-codigo,minmax(5rem,max-content))_var(--fila-col-familias,3.5rem)_minmax(0,26rem)_auto_auto_minmax(max-content,1fr)] @max-[30rem]:flex @max-[30rem]:items-center @max-[30rem]:gap-1.5">
         <button
           type="button"
           onClick={(e) => {
@@ -152,10 +160,23 @@ export function LineaRevisar({
         {/* Los botones van en su hueco, no encima (comité del 26/11/2026). En
             estrecho, fecha corta + autor + cuenta ceden progresivamente y se
             esconden al pasar el ratón para dejar sitio al botón en la misma línea. */}
-        <span className={`col-start-4 row-start-1 flex shrink-0 items-center justify-end gap-1.5 whitespace-nowrap text-[10px] @max-[11.5rem]:hidden ${cederSiFalta}`}>
+        <span className={`col-start-4 row-start-1 flex shrink-0 items-center justify-end gap-1.5 whitespace-nowrap text-[10px] @max-[30rem]:empty:hidden @max-[13.5rem]:hidden ${cederPorBotones}`}>
           <ChipComprometida pedido={pedido} soloFecha className="hidden shrink-0 tabular-nums @max-[30rem]:inline @max-[15.5rem]:hidden" />
+          {/* El hueco de la fecha está aunque no haya fecha: cada fila es su
+              propia rejilla y una columna vacía correría las de su derecha. */}
+          <span className="w-[2.6rem] shrink-0 text-right tabular-nums text-text-muted @max-[30rem]:w-auto @max-[30rem]:empty:hidden">
+            {pedido.fechaPlanificacion ? fmtDiaMes(pedido.fechaPlanificacion) : ""}
+          </span>
+        </span>
+
+        {/* Columna 5: la cuenta de OF en el hueco de PedidoLinea y el avatar del
+            autor en el de sus minutos, para que «OF» caiga en columna. */}
+        <span className={`col-start-5 row-start-1 flex shrink-0 items-center whitespace-nowrap text-[10px] @max-[11.5rem]:hidden ${cederSiFalta}`}>
+          <span className="w-[2.25rem] shrink-0 text-right tabular-nums text-text-muted @max-[34rem]:w-auto">
+            {ofs.length} OF
+          </span>
           {autores.length > 0 && (
-            <span className="flex shrink-0 -space-x-1">
+            <span className="flex w-[3.25rem] shrink-0 -space-x-1 pl-1.5 @max-[34rem]:w-auto">
               {autores.slice(0, 2).map((op) => (
                 <span
                   key={op.id}
@@ -168,15 +189,12 @@ export function LineaRevisar({
               ))}
             </span>
           )}
-          <span className="shrink-0 text-text-muted">
-            {ofs.length} OF
-          </span>
         </span>
 
         {/* `-my-0.5`: que el botón (22 px) no haga crecer la fila (ver PedidoLinea). */}
         <span
           onClick={(e) => e.stopPropagation()}
-          className="col-start-5 row-start-1 -my-0.5 flex shrink-0 items-center justify-end gap-1 justify-self-end empty:hidden @max-[30rem]:ml-auto"
+          className="col-start-6 row-start-1 -my-0.5 flex shrink-0 items-center justify-end gap-1 justify-self-end empty:hidden @max-[30rem]:ml-auto"
         >
           {soloLectura ? null : fichandoYo.length > 0 ? (
             <button
