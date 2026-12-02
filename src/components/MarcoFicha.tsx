@@ -315,11 +315,13 @@ export function CabeceraFicha({
       </div>
       {(datos.length > 0 || conComentarios || acciones) && (
         <div className="bloque-3d mt-2.5 rounded-xl px-3 py-2 bajo:mt-1.5 bajo:py-1.5">
-          {/* Los botones, a la derecha de los datos; si no caben, debajo. Junto
-              al código no le dejaban sitio al nombre. */}
-          <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-1.5">
+          {/* Los botones, a la derecha de los datos y en la MISMA línea (Iván,
+              02/12/2026): con flex-wrap bajaban solos en cuanto la población
+              era un poco larga. Ahora cede la población (se trunca). Junto al
+              código no le dejaban sitio al nombre. */}
+          <div className="flex items-center justify-between gap-x-3">
           {datos.length > 0 && (
-            <dl className="flex min-w-0 flex-auto gap-x-5">
+            <dl className="flex min-w-0 flex-1 gap-x-4">
               {datos.map(({ k, v, aLaDerecha }) => (
                 // Solo cede la población, que es lo único largo.
                 <div key={k} className={`min-w-0 ${k === "Entrega" ? "" : "shrink-0"} ${aLaDerecha ? "ml-auto" : ""}`}>
