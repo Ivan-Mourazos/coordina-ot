@@ -1,7 +1,7 @@
 [
   {
     "id": "2026-12-03",
-    "hasta": "cb47eed",
+    "hasta": "5e3738a",
     "cambios": [
       {
         "tipo": "arreglado",
@@ -15,6 +15,12 @@
         "titulo": "Dos personas ya no pueden coger el mismo pedido",
         "apartado": "diseno",
         "tanda": 2
+      },
+      {
+        "tipo": "arreglado",
+        "titulo": "Pedidos por fecha solicitada ya no enseña OF acabadas que solo tenían pendiente una visita con OT",
+        "apartado": "produccion",
+        "tanda": 3
       },
       {
         "tipo": "mejor",
