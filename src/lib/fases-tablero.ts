@@ -51,7 +51,7 @@ export const FASES: readonly FaseMeta[] = [
   // Lo que me toca revisar a mí no es una fase de MIS pedidos: va en su propia
   // columna de la zona personal (ver `facetsQueReviso`) y en la pestaña Revisión.
   { id: "esperandoRevision", label: "Esperando revisión", color: "#7c3aed", tinta: "var(--fase-revision-texto)", relleno: "var(--fase-revision-relleno)" },
-  { id: "listoParaPasar", label: "Listo para pasar", color: "#0891b2", tinta: "var(--fase-listo-texto)", relleno: "var(--fase-listo-relleno)" },
+  { id: "listoParaPasar", label: "Listo para pasar", color: "#2563eb", tinta: "var(--fase-listo-texto)", relleno: "var(--fase-listo-relleno)" },
   // Fuera del recorrido, y la última a propósito: aquí no hay trabajo que
   // hacer ni decisión que tomar. Producción tiene el pedido detenido y OT no
   // puede ni fichar ni darlo por terminado — liberarlo no está en nuestra mano.

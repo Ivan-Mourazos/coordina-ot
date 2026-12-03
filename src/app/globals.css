@@ -132,13 +132,15 @@
   --fase-devuelta-texto: var(--color-red-700);
   --fase-planteando-texto: var(--color-emerald-800);
   --fase-revision-texto: var(--color-violet-700);
-  /* El -700 pasa sobre blanco, pero cae a ~4,1:1 sobre el tinte del chip. */
-  --fase-listo-texto: var(--color-cyan-800);
+  /* El -700 pasa sobre blanco, pero cae a ~4,1:1 sobre el tinte del chip.
+     Azul y no cian desde el 02/12/2026: en el anillo del Equipo el cian y el
+     verde de «Planteando» apenas se distinguían (Iván). */
+  --fase-listo-texto: var(--color-blue-800);
   --fase-parado-texto: var(--color-yellow-800);
   --fase-devuelta-relleno: #dc2626;
   --fase-planteando-relleno: #059669;
   --fase-revision-relleno: #7c3aed;
-  --fase-listo-relleno: #0891b2;
+  --fase-listo-relleno: #2563eb;
   --fase-parado-relleno: #a16207;
 
   /* Vidrio: translúcido + saturado + highlight especular en el canto */
@@ -259,12 +261,12 @@
   --fase-devuelta-texto: var(--color-red-300);
   --fase-planteando-texto: var(--color-emerald-300);
   --fase-revision-texto: var(--color-violet-300);
-  --fase-listo-texto: var(--color-cyan-300);
+  --fase-listo-texto: var(--color-blue-300);
   --fase-parado-texto: var(--color-yellow-300);
   --fase-devuelta-relleno: #f87171;
   --fase-planteando-relleno: #34d399;
   --fase-revision-relleno: #a78bfa;
-  --fase-listo-relleno: #22d3ee;
+  --fase-listo-relleno: #60a5fa;
   --fase-parado-relleno: #facc15;
 
   --glass-bg: rgba(36, 38, 44, 0.92);

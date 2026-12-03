@@ -9,15 +9,15 @@ import { LiveDot } from "./LiveBadge";
 import { RelojVivo } from "./RelojVivo";
 import type { LiveInfo } from "./Board";
 import { agruparPorFase } from "@/lib/fases-tablero";
-import { bloquesDeCarga, type ItemCarga } from "@/lib/equipo";
+import { cargaDelAnillo, type ItemCarga } from "@/lib/equipo";
+import { AnilloCarga } from "./AnilloCarga";
 import type { FacetRevision } from "@/lib/revision";
 import type { Seccion } from "@/lib/secciones";
-import { tintaSobre } from "@/lib/tinta";
 import type { FueraHoy } from "@/lib/disponibilidad";
 import { ChipFuera } from "./Disponibilidad";
 
-/** Tarjeta compacta de un compañero: nombre, si está fichando AHORA (y con
- *  qué rol), y una barra con la distribución de sus OF por fase. Zona
+/** Tarjeta compacta de un compañero: su anillo de carga alrededor del avatar
+ *  (ver AnilloCarga), su nombre y lo que está fichando AHORA. Zona
  *  droppable (arrastra un parte encima para asignárselo). Al pulsar,
  *  despliega sus partes agrupados sin robar sitio a la bandeja. */
 export const TecnicoCard = memo(function TecnicoCard({
@@ -69,36 +69,27 @@ export const TecnicoCard = memo(function TecnicoCard({
 }) {
   const rootRef = useRef<HTMLDivElement | null>(null);
 
-  // La barra cuenta PEDIDOS, no OFs, para que case con el "N ped" de al lado:
-  // dos números distintos midiendo lo mismo obligan a mirar dos veces.
-  const porFase = agruparPorFase(facets, seccion).map((g) => ({ ...g, n: g.items.length }));
-  const bloques = bloquesDeCarga({
+  // Cuenta PEDIDOS, no OFs: un pedido con varias OF es un pedido.
+  const porFase = agruparPorFase(facets, seccion);
+  const carga = cargaDelAnillo({
     revisiones,
     grupos: porFase.map((g) => ({
+      id: g.id,
       label: g.label,
       color: g.relleno,
       items: g.items.map((f) => ({ id: f.pedido.id, atrasado: !!f.atrasado })),
     })),
-    vivo: live ? { id: live.pedido.id, revisando: live.rol === "revisar" } : null,
     colorRevisar: ROL.revisar.relleno,
   });
-  const tarde = bloques.filter((b) => b.atrasado).length;
-  // La barra se reparte entre LOS SUYOS, no contra el más cargado del equipo:
-  // hay quien coge doce de golpe y quien los coge de dos en dos, así que
-  // comparar cuántos tiene asignados cada uno no dice quién va más cargado.
-  // Cuántos lo dice el «N ped»; la barra dice en qué está.
-  //
-  // Con muchos pedidos el bloque se queda en unos pocos px y el hueco de 1 px
-  // se comería la mitad: entonces van pegados y se lee por tramos de color.
-  const ancho = `${100 / Math.max(1, bloques.length)}%`;
-  const conHueco = bloques.length <= 30;
+  const tarde = carga.tarde;
   const resumen = [
-    revisiones.length > 0 ? `Por revisar: ${revisiones.length}` : null,
-    ...porFase.filter((f) => f.n).map((f) => `${f.label}: ${f.n}`),
-    tarde > 0 ? `Fuera de fecha: ${tarde}` : null,
+    `${operario.nombre}: ${carga.total} ${carga.total === 1 ? "pedido" : "pedidos"} en su panel`,
+    revisiones.length > 0 ? `${revisiones.length} por revisar` : null,
+    ...carga.propios.map((t) => `${t.label}: ${t.n}`),
+    tarde > 0 ? `fuera de fecha: ${tarde}` : null,
   ]
     .filter(Boolean)
-    .join(" · ");
+    .join(", ");
 
   return (
     <div
@@ -106,118 +97,79 @@ export const TecnicoCard = memo(function TecnicoCard({
       // 170 px de mínimo y no 230: con 230, en una pantalla de 1024 px la
       // quinta persona bajaba sola a otra fila y ocupaba todo el ancho. El
       // nombre ya se recorta (truncate) si no cabe.
-      className="relative min-w-[170px] flex-1"
+      // 200 px de mínimo: el anillo se lleva 60 y a la derecha tiene que caber
+      // «Revisando 0:15:46». Con 170 el reloj se montaba encima del verbo. El
+      // nombre y el cliente se recortan (truncate) si no caben.
+      className="relative min-w-[200px] flex-1"
     >
       <button
         onClick={onToggle}
         aria-expanded={expanded}
-        className={`glass-panel w-full rounded-xl px-3 py-2 text-left bajo:py-1.5 transition-colors ${expanded ? "ring-1 ring-brand-400" : ""} ${live ? `fila-fichando-${live.rol}` : ""}`}
+        // `tarjeta-companero`: al pasar el ratón se oscurece un poco, como los
+        // chips y botones de la casa, para que se vea que se abre (ver hero.css).
+        className={`tarjeta-companero glass-panel flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-2.5 py-2 text-left bajo:py-1.5 transition-colors ${expanded ? "ring-1 ring-brand-400" : ""} ${live ? `fila-fichando-${live.rol}` : ""}`}
       >
-        <div className="flex items-center gap-1.5">
-          <span
-            className="grid size-6 shrink-0 place-items-center rounded-full text-[10px] font-bold text-white"
-            style={{ background: operario.color, color: tintaSobre(operario.color) }}
-          >
-            {operario.iniciales}
-          </span>
-          <span className="truncate text-xs font-semibold text-text">{operario.nombre}</span>
+        {/* El anillo manda en la altura (60 px): a la derecha caben como mucho
+            tres líneas, así que todas las tarjetas de una fila miden lo mismo,
+            fiche o no (Iván, 16/10/2026). */}
+        <AnilloCarga
+          carga={carga}
+          titulo={`${operario.nombre} · ${carga.total} ${carga.total === 1 ? "pedido" : "pedidos"}`}
+          resumen={resumen}
+          // En el centro, cuántos pedidos tiene en su panel (los suyos y los
+          // que revisa), sin más: el anillo dice de qué color es cada uno y el
+          // nombre ya dice quién es, así que las iniciales sobraban (Iván,
+          // 03/12/2026).
+          centro={
+            <span className="relative text-[17px] font-bold leading-none tabular-nums text-text" aria-hidden="true">
+              {carga.total}
+            </span>
+          }
+        />
 
-          {/* Cuánto lleva. En qué está cargado lo dice la barra de abajo, así
-              que aquí no se repiten distintivos por fase. */}
-          <span className="ml-auto shrink-0 text-[10px] text-text-muted">
-            {facets.length} ped
-            {revisiones.length > 0 && (
-              <>
-                {" · "}
-                <span className={ROL.revisar.texto}>{revisiones.length} rev</span>
-              </>
-            )}
-            {tarde > 0 && (
-              <>
-                {" · "}
-                <span className="font-semibold text-error">{tarde} tarde</span>
-              </>
-            )}
-          </span>
+        {/* Dos renglones de altura fija, SIEMPRE, con un solo borde izquierdo:
+            quién y su estado (qué ficha con su reloj, ausencia o sin fichar).
+            Así caen a la misma altura en todas las tarjetas de la fila (Iván,
+            02-03/12/2026: «bien colocado, escuadrado»). La carga no se repite
+            en texto: la cuenta el anillo. */}
+        <div className="grid min-w-0 flex-1 grid-rows-[1.5rem_1rem] content-center items-center gap-y-0.5">
+          {/* El nombre manda: es lo que se busca al mirar la fila (Iván,
+              03/12/2026). Sin flecha al lado: la tarjeta no despliega nada,
+              abre su panel. */}
+          <span className="truncate text-[15px] font-bold leading-6 tracking-tight text-text">{operario.nombre}</span>
 
-          <svg
-            viewBox="0 0 24 24"
-            aria-hidden="true"
-            className={`size-3 shrink-0 text-text-muted transition-transform ${expanded ? "rotate-180" : ""}`}
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2.5"
-          >
-            <path d="m6 9 6 6 6-6" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
-        </div>
-
-        {/* QUÉ ESTÁ FICHANDO AHORA, en su propia línea y con el reloj al
-            segundo: que se vea que de verdad está trabajando en ello. En la
-            línea del nombre no cabía y se quedaba en «Tamara Vi… AR.26.0…»
-            (Iván, 16/10/2026). */}
-        {live && (
-          <div
-            className={`mt-1 flex min-w-0 items-center gap-1.5 text-[11px] font-semibold ${ROL[live.rol].texto}`}
-            title={live.pedidos.map((p) => `${p.codigo} · ${p.cliente}`).join("\n")}
-          >
-            <LiveDot rol={live.rol} className="size-1.5" />
-            <span className="shrink-0">{live.rol === "revisar" ? "Revisando" : "Planteando"}</span>
-            {/* Con VARIOS pedidos a la vez, cuántos y sus códigos (el cliente
-                ya no cabe; sale al pasar el ratón). Con uno, código y cliente. */}
-            {live.pedidos.length > 1 ? (
+          {/* Renglón 2, SU ESTADO. Fichando: el verbo y el pedido juntos, que
+              se lean de una vez —«Revisando AR.26.05844»—, y el reloj al
+              segundo a la derecha. Con el pedido en otra línea no se entendía
+              que el «Revisando» iba con él (Iván, 03/12/2026). El cliente, al
+              pasar el ratón: con cinco compañeros como mucho cabe el código,
+              no los dos. Sin reloj: la ausencia de Bizneo (vacaciones, fuera
+              unas horas, en casa), que se vea antes de pasarle trabajo; si
+              no la hay, «Sin fichar ahora». */}
+          {live ? (
+            <div
+              className={`flex min-w-0 items-center gap-1.5 text-[11px] leading-4 ${ROL[live.rol].texto}`}
+              title={live.pedidos.map((p) => `${p.codigo} · ${p.cliente}`).join("\n")}
+            >
               <span className="min-w-0 truncate">
-                {live.pedidos.length} pedidos{" "}
-                <span className="font-normal text-text-muted">· {live.pedidos.map((p) => p.codigo).join(" · ")}</span>
-              </span>
-            ) : (
-              <span className="min-w-0 truncate">
-                {live.pedido.codigo} <span className="font-normal text-text-muted">· {live.pedido.cliente}</span>
-              </span>
-            )}
-            <RelojVivo desde={live.desde} previoSeg={live.previoSeg} parte={live.parte} className="ml-auto shrink-0 font-bold" />
-          </div>
-        )}
-        {/* La línea va en TODAS, también sin reloj: si solo la llevaran las de
-            quien ficha, las tarjetas de una misma fila salían de dos alturas
-            (Iván, 16/10/2026). Y de paso se ve quién está parado. */}
-        {!live && (
-          <div className="mt-1 flex items-center gap-1.5 text-[11px] text-text-muted">
-            <span className="size-1.5 shrink-0 rounded-full bg-text-muted/40" aria-hidden="true" />
-            <span className="shrink-0">Sin fichar ahora</span>
-            {/* Vacaciones, ausente, unas horas fuera o en casa (Bizneo): que se
-                vea antes de pasarle trabajo. En esta misma línea para no
-                descuadrar la altura de la fila. Quien ficha ya está aquí. */}
-            {fuera && <ChipFuera f={fuera} hoy={hoy} className="ml-auto min-w-0" />}
-          </div>
-        )}
-
-        {/* Barra de carga: un bloque por pedido, del color de su columna y en
-            el orden de la zona de arriba (ver bloquesDeCarga). Dice EN QUÉ
-            está cargado cada uno; cuánto lo dice el número de arriba. El relleno
-            permanece opaco: el pulso lo apagaba y LiveDot ya señala la actividad
-            junto al código. Los fuera de fecha llevan una raya roja debajo,
-            que el color de la fase ya está cogido. */}
-        <div className="mt-1.5 bajo:mt-1" title={resumen}>
-          <div className="flex h-1.5 w-full overflow-hidden rounded-full bg-[var(--glass-highlight)] ring-1 ring-inset ring-black/10 dark:ring-white/10">
-            {bloques.map((b) => (
-              <span key={`${b.fase}-${b.id}`} className={`h-full shrink-0 last:pr-0 ${conHueco ? "pr-px" : ""}`} style={{ width: ancho }}>
-                <span
-                  className="block h-full"
-                  style={{ background: b.color }}
-                />
-              </span>
-            ))}
-          </div>
-          {tarde > 0 && (
-            <div aria-hidden="true" className="mt-px flex h-0.5 w-full">
-              {bloques.map((b) => (
-                <span key={`${b.fase}-${b.id}`} className={`h-full shrink-0 last:pr-0 ${conHueco ? "pr-px" : ""}`} style={{ width: ancho }}>
-                  {b.atrasado && <span className="block h-full rounded-full bg-red-600" />}
+                <span className="font-semibold">{live.rol === "revisar" ? "Revisando" : "Planteando"}</span>{" "}
+                <span className="font-medium text-text">
+                  {live.pedidos.length > 1 ? `${live.pedidos.length} pedidos` : live.pedido.codigo}
                 </span>
-              ))}
+              </span>
+              {/* El punto vivo, con el reloj y no delante del verbo: delante
+                  sangraba la línea y los textos no caían en el mismo borde. */}
+              <LiveDot rol={live.rol} className="ml-auto size-1.5" />
+              <RelojVivo desde={live.desde} previoSeg={live.previoSeg} parte={live.parte} className="shrink-0 font-bold tabular-nums" />
             </div>
+          ) : fuera ? (
+            <div className="min-w-0">
+              <ChipFuera f={fuera} hoy={hoy} className="w-fit max-w-full" />
+            </div>
+          ) : (
+            <div className="truncate text-[11px] leading-4 text-text-muted">Sin fichar ahora</div>
           )}
+
         </div>
       </button>
 
@@ -230,6 +182,7 @@ export const TecnicoCard = memo(function TecnicoCard({
           seccion={seccion}
           live={live}
           porRevisar={porRevisar}
+          fueraDeFecha={tarde}
           operarios={operarios}
           onOpen={onOpen}
           onCerrar={onClose}

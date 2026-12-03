@@ -19,14 +19,16 @@ export function partirEquipo<T extends { id: string }>(
   return { conTrabajo, libres };
 }
 
-// ─── La barra de carga de cada compañero ─────────────────────────────────────
-// Un bloque por PEDIDO, en el mismo orden que las columnas de la zona de
-// arriba: primero lo que le toca revisar y luego sus fases, en el orden de la
-// sección. Así un color se lee igual en los dos sitios, y el número de bloques
-// se cuenta sin mirar el «3 ped».
+// ─── El anillo de carga de cada compañero ────────────────────────────────────
+// Rodea el avatar en la tarjeta del Equipo (Iván, 02/12/2026: la barra de un
+// bloque por pedido se veía «muy cuadrada» y la raya roja de los atrasados se
+// leía como un subrayado). Por FUERA, sus pedidos repartidos por fase, en el
+// orden de la sección; por DENTRO, lo que le toca revisar, que es trabajo de
+// otros. Al pasar el ratón solo informa de cuántos hay de cada color; lo demás
+// —también qué va fuera de fecha— está en su panel (Iván, 02/12/2026: las
+// marcas de «tarde» en el anillo sobraban, mejor como dato al abrirlo).
 //
-// Lo que revisa entra en la barra porque también es carga: sin ello, quien
-// solo revisa salía con «0 ped» y la barra vacía mientras tenía trabajo.
+// Cuenta PEDIDOS, como siempre: un pedido con varias OF es un pedido.
 
 export interface ItemCarga {
   /** Id del pedido. */
@@ -34,45 +36,79 @@ export interface ItemCarga {
   atrasado: boolean;
 }
 
-export interface BloqueCarga {
+export interface TramoCarga {
+  /** Id de la fase, o "revisar" para el anillo de dentro. */
   id: string;
+  label: string;
   color: string;
-  /** Nombre de la columna, para el título del bloque. */
-  fase: string;
-  atrasado: boolean;
-  /** Es el pedido en el que tiene el reloj en marcha, con ese mismo rol. */
-  vivo: boolean;
+  /** Cuántos pedidos. */
+  n: number;
 }
 
-export function bloquesDeCarga({
+export interface CargaAnillo {
+  /** Sus fases con algo, en el orden de la sección. */
+  propios: TramoCarga[];
+  /** Lo que le toca revisar; null si nada. */
+  revisar: TramoCarga | null;
+  /** Pedidos DISTINTOS de su panel —suyos y los que revisa—, el número del
+   *  centro del anillo. El que plantea en una OF y revisa en otra, una vez. */
+  total: number;
+  /** Pedidos DISTINTOS fuera de fecha, para el panel: el que plantea en una
+   *  OF y revisa en otra cuenta una vez, no dos. */
+  tarde: number;
+}
+
+export function cargaDelAnillo({
   revisiones,
   grupos,
-  vivo,
   colorRevisar,
 }: {
   revisiones: ItemCarga[];
-  grupos: { label: string; color: string; items: ItemCarga[] }[];
-  /** El pedido del reloj, y si ficha revisando. Un pedido puede estar en
-   *  los dos lados (plantea una OF y revisa otra): se identifica solo el
-   *  bloque del rol con el que ficha, sin atenuar el relleno de datos. */
-  vivo: { id: string; revisando: boolean } | null;
+  grupos: { id: string; label: string; color: string; items: ItemCarga[] }[];
   colorRevisar: string;
-}): BloqueCarga[] {
-  const bloques: BloqueCarga[] = revisiones.map((r) => ({
-    id: r.id,
-    color: colorRevisar,
-    fase: "Por revisar",
-    atrasado: r.atrasado,
-    vivo: vivo !== null && vivo.revisando && vivo.id === r.id,
-  }));
-  for (const g of grupos)
-    for (const it of g.items)
-      bloques.push({
-        id: it.id,
-        color: g.color,
-        fase: g.label,
-        atrasado: it.atrasado,
-        vivo: vivo !== null && !vivo.revisando && vivo.id === it.id,
-      });
-  return bloques;
+}): CargaAnillo {
+  const atrasados = new Set<string>();
+  const todos = new Set<string>();
+  const tramo = (id: string, label: string, color: string, items: ItemCarga[]): TramoCarga => {
+    for (const it of items) {
+      todos.add(it.id);
+      if (it.atrasado) atrasados.add(it.id);
+    }
+    return { id, label, color, n: items.length };
+  };
+  const propios = grupos.filter((g) => g.items.length > 0).map((g) => tramo(g.id, g.label, g.color, g.items));
+  const revisar = revisiones.length > 0 ? tramo("revisar", "Le toca revisar", colorRevisar, revisiones) : null;
+  return { propios, revisar, total: todos.size, tarde: atrasados.size };
+}
+
+/** Ángulos (en grados, 0 arriba y en el sentido del reloj) de cada tramo de
+ *  un anillo repartido según `ns`. Con un hueco entre tramos y un mínimo por
+ *  tramo para que el de 1 entre 28 no se quede en un punto que no se puede
+ *  señalar con el ratón. Un solo tramo ocupa la vuelta entera, sin hueco. */
+export function arcosDelAnillo(
+  ns: number[],
+  { hueco, minimo }: { hueco: number; minimo: number },
+): { desde: number; hasta: number }[] {
+  const total = ns.reduce((s, n) => s + n, 0);
+  if (total <= 0) return [];
+  if (ns.length === 1) return [{ desde: 0, hasta: 360 }];
+  const libre = 360 - hueco * ns.length;
+  // Los pequeños suben al mínimo y lo que ganan se lo quitan, a prorrata, los
+  // que pasan de él. Si ni así cabe (muchísimos tramos), todos iguales.
+  const proporcional = ns.map((n) => (libre * n) / total);
+  const pequenos = proporcional.filter((a) => a < minimo).length;
+  let angulos: number[];
+  if (minimo * ns.length >= libre) {
+    angulos = ns.map(() => libre / ns.length);
+  } else {
+    const restoGrandes = libre - minimo * pequenos;
+    const sumaGrandes = proporcional.filter((a) => a >= minimo).reduce((s, a) => s + a, 0);
+    angulos = proporcional.map((a) => (a < minimo ? minimo : (a * restoGrandes) / sumaGrandes));
+  }
+  let a = hueco / 2;
+  return angulos.map((ang) => {
+    const arco = { desde: a, hasta: a + ang };
+    a += ang + hueco;
+    return arco;
+  });
 }

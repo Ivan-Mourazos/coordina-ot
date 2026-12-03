@@ -715,3 +715,13 @@ html[data-estilo="hero"]:root .metricas-panel.metricas-mio {
 @media (prefers-reduced-motion: reduce) {
   .belen-fichando { animation: none; background-image: none; }
 }
+
+/* La tarjeta de un compañero en el Equipo se abre al pincharla (su panel):
+   al pasar el ratón o llegar con Tab se oscurece un poco, como los chips. Sin
+   flecha ni texto (Iván, 03/12/2026). Igual en la de quien ficha: allí el
+   fondo lo pinta la capa del barrido (`::after`, con `--fila`), así que se
+   oscurece esa y la onda sigue pasando por encima. */
+html[data-estilo="hero"]:root .tarjeta-companero:is(:hover, :focus-visible):not([aria-expanded="true"]) {
+  --fila: color-mix(in srgb, var(--surface) 92%, var(--text));
+  background-color: var(--fila);
+}

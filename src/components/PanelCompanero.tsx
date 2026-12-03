@@ -33,6 +33,7 @@ export function PanelCompanero({
   seccion,
   live,
   porRevisar = [],
+  fueraDeFecha = 0,
   operarios = [],
   onOpen,
   onCerrar,
@@ -49,6 +50,9 @@ export function PanelCompanero({
   live: LiveInfo | null;
   /** Lo que le toca revisar (por_revisar o en_revision a su nombre). */
   porRevisar?: FacetRevision[];
+  /** Pedidos distintos fuera de fecha (suyos o que revisa). La tarjeta ya no
+   *  lo marca: se dice aquí, al abrirla (Iván, 02/12/2026). */
+  fueraDeFecha?: number;
   /** Para el avatar del autor en cada línea de «Por revisar». */
   operarios?: Operario[];
   onOpen: (f: Facet) => void;
@@ -80,6 +84,12 @@ export function PanelCompanero({
         <h2 className="text-sm font-semibold text-text">{operario.nombre}</h2>
         <span className="text-[11px] text-text-muted">
           {facets.length} pedido{facets.length === 1 ? "" : "s"} · {nOFs} OF
+          {fueraDeFecha > 0 && (
+            <>
+              {" · "}
+              <span className="font-semibold text-error">{fueraDeFecha} fuera de fecha</span>
+            </>
+          )}
         </span>
 
         {live && (
