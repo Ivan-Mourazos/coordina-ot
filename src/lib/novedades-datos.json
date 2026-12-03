@@ -1,5 +1,18 @@
 [
   {
+    "id": "2026-12-03",
+    "hasta": "511e138",
+    "cambios": [
+      {
+        "tipo": "mejor",
+        "titulo": "El equipo se lee de un vistazo: un anillo con el trabajo de cada uno",
+        "apartado": "ot",
+        "detalle": "En el centro, cuántos pedidos tiene; pasa el ratón por un color para ver cuántos son de cada fase y pincha para verlos.",
+        "tanda": 1
+      }
+    ]
+  },
+  {
     "id": "2026-12-01",
     "hasta": "d8b3466",
     "cambios": [
