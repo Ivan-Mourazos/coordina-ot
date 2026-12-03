@@ -44,7 +44,7 @@ import { FichajesDeTarea, TiemposPorPersona } from "./TiemposBelen";
 // de la línea del pedido.
 // A 1280 px la línea encogida cabe; si no, las fechas bajan a una segunda.
 
-const PUNTO: Record<PuntoBultos, { clase: string; texto: string }> = {
+export const PUNTO: Record<PuntoBultos, { clase: string; texto: string }> = {
   verde: { clase: "bg-emerald-600 dark:bg-emerald-400", texto: SIGNIFICA.puntoVerde },
   azul: { clase: "bg-blue-600 dark:bg-blue-400", texto: SIGNIFICA.puntoAzul },
   rojo: { clase: "bg-red-600 dark:bg-red-400", texto: SIGNIFICA.puntoRojo },

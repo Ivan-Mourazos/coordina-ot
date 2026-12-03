@@ -4,7 +4,7 @@ import { agruparEntregas, filtrarEntregas, ordenarEntregas, sumarDias, type Filt
 const filtros: FiltrosEntregasBelen = { texto: "", delegacion: "", desde: "", hasta: "", orden: "fechaEntrega", descendente: false };
 const of = (codigo: string, ofCod: string, extra: Partial<PedidoEntregaBelen> = {}): PedidoEntregaBelen => ({
   codigo, of: ofCod, cliente: null, prioridad: 2, articulo: null, articuloDescripcion: null,
-  formaEntrega: null, rotulacion: null, fechaEntrega: null, ...extra,
+  formaEntrega: null, rotulacion: null, fechaEntrega: null, cantidad: 1, subidas: 0, ...extra,
 });
 const pedidos: PedidoEntregaBelen[] = [
   of("AR.26.00003", "0003", { cliente: "Álvarez", rotulacion: "MAHOU" }),

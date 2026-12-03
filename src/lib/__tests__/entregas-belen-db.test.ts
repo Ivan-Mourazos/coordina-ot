@@ -12,16 +12,19 @@ test("una fila por OF con la línea pendiente de entregar, recortada y con la fe
   const query = vi.fn().mockResolvedValue({ recordset: [{
     codigo: " AR.26.05272 ", of: "0233424 ", cliente: "PALETS CERVELO, S. L. ,", prioridad: 2, cantidad: 2,
     articulo: "CAMTELTOLMOT ", articuloDescripcion: "CAMBIO DE TELA", formaEntrega: "INSTALAR", rotulacion: "  ",
-    fSol: new Date("2026-11-12T00:00:00Z"),
+    fSol: new Date("2026-11-12T00:00:00Z"), cantidadOF: 2, subidas: null,
   }] });
   getPool.mockResolvedValue({ request: () => ({ query }) } as unknown as sql.ConnectionPool);
   expect(await leerEntregasBelen()).toEqual([{
     codigo: "AR.26.05272", of: "0233424", cliente: "PALETS CERVELO, S. L. ,", prioridad: 2, articulo: "2 × CAMTELTOLMOT",
     articuloDescripcion: "CAMBIO DE TELA", formaEntrega: "INSTALAR", rotulacion: null, fechaEntrega: "2026-11-12",
+    cantidad: 2, subidas: 0,
   }]);
   // Solo lo pendiente de entregar y de AR, SA y BE.
   expect(query.mock.calls[0][0]).toMatch(/PendingDelivery = 1/);
   expect(query.mock.calls[0][0]).toMatch(/'SA\.%'/);
+  // Las visitas (TP y COT) no cuentan como tarea por acabar (Belén, 03/12/2026).
+  expect(query.mock.calls[0][0]).toMatch(/NOT EXISTS[\s\S]*MANMaintenanceWarning[\s\S]*'001-tp'/);
 });
 
 test("el artículo con sus unidades, sin ceros de sobra", () => {

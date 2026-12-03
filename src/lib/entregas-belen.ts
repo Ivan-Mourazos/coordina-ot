@@ -18,6 +18,10 @@ export interface PedidoEntregaBelen {
   rotulacion: string | null;
   /** yyyy-mm-dd: la solicitada de su línea. */
   fechaEntrega: string | null;
+  /** Unidades de la OF y las ya subidas (bultos), para el punto de color
+   *  (Belén, 03/12/2026: el punto verde también en esta lista). */
+  cantidad: number;
+  subidas: number;
 }
 
 /** «AR», «SA» o «BE»: Arzúa o la delegación del pedido. */

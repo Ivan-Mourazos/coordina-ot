@@ -11,7 +11,8 @@ import {
   type PedidoEntregaBelen,
 } from "@/lib/entregas-belen";
 import { hoyEnOficina } from "@/lib/consulta";
-import { enFrase, fechaCorta } from "@/lib/vista-belen";
+import { enFrase, fechaCorta, puntoBultos } from "@/lib/vista-belen";
+import { PUNTO } from "./FilaOFBelen";
 import { BotonLimpiar, CabeceraOrdenable, CampoBuscar, FiltroFechas, Seleccion } from "./Filtros";
 
 // ─── Pedidos por fecha solicitada ────────────────────────────────────────────
@@ -38,7 +39,8 @@ const COLUMNAS: { clave: Orden; titulo: string; ancho: string; derecha?: boolean
   { clave: "formaEntrega", titulo: "Forma de entrega", ancho: "w-[11rem]" },
   { clave: "rotulacion", titulo: "Rotulación", ancho: "w-[12rem]" },
 ];
-const NCOL = COLUMNAS.length;
+// +1: la columna del punto de bultos (Belén, 03/12/2026), sin ordenar.
+const NCOL = COLUMNAS.length + 1;
 const COLUMNA_FECHA = { clave: "fechaEntrega" as const, titulo: "Solicitada", ancho: "w-[8.5rem]" };
 const BOTON =
   "rounded-full bg-[var(--hero-relleno)] px-3.5 py-2 text-sm font-semibold transition-[transform,background-color] hover:bg-[var(--hero-relleno-encima)] active:scale-[.97] motion-reduce:transition-none focus:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-40";
@@ -57,6 +59,7 @@ function Cabecera({
   return (
     <thead>
       <tr>
+        <th scope="col" className="w-8 pl-4"><span className="sr-only">Bultos</span></th>
         {columnas.map((c) => (
           <CabeceraOrdenable
             key={c.clave}
@@ -74,13 +77,20 @@ function Cabecera({
 }
 
 function Fila({ p, conFecha, onAbrir }: { p: PedidoEntregaBelen; conFecha: boolean; onAbrir: (c: string) => void }) {
+  // El mismo punto que en la ficha de la OF: verde = bultos subidos.
+  const punto = PUNTO[puntoBultos(p.cantidad, p.subidas)];
+  const noCuadra = p.subidas > 0 && p.subidas !== p.cantidad;
+  const textoPunto = noCuadra ? `${punto.texto}: ${p.subidas} de ${p.cantidad}` : punto.texto;
   return (
     <tr
       onClick={() => onAbrir(p.codigo)}
       className="cursor-pointer border-t border-border transition-colors hover:bg-[var(--hero-relleno)] active:bg-[var(--hero-relleno-encima)] focus-within:bg-[var(--hero-relleno)] focus-within:outline focus-within:outline-2 focus-within:-outline-offset-2 focus-within:outline-[var(--hero-anillo)]"
     >
-      {conFecha && <td className="whitespace-nowrap px-2.5 py-1.5 pl-4 tabular-nums">{fechaCorta(p.fechaEntrega) || "—"}</td>}
-      <td className="px-2.5 py-1.5 first:pl-4 tabular-nums font-semibold">{p.prioridad ?? "—"}</td>
+      <td className="py-1.5 pl-4">
+        <span role="img" aria-label={textoPunto} title={textoPunto} className={`block size-3 rounded-full ${punto.clase}`} />
+      </td>
+      {conFecha && <td className="whitespace-nowrap px-2.5 py-1.5 tabular-nums">{fechaCorta(p.fechaEntrega) || "—"}</td>}
+      <td className="px-2.5 py-1.5 tabular-nums font-semibold">{p.prioridad ?? "—"}</td>
       <td className="px-2.5 py-1.5">
         <button
           type="button"

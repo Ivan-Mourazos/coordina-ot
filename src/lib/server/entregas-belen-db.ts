@@ -1,7 +1,7 @@
 import type { PedidoEntregaBelen } from "../entregas-belen";
 import { PEDIDOS } from "../mock";
 import { getPool } from "./db";
-import { ES_RPS, iso, texto } from "./rps-belen-comun";
+import { ES_RPS, iso, texto, TIPO_AVISO } from "./rps-belen-comun";
 
 // ─── Pedidos por fecha solicitada: una fila por OF ───────────────────────────
 // Solo lectura, contra RPS. Cada OF cuya línea de pedido sigue pendiente de
@@ -18,13 +18,22 @@ import { ES_RPS, iso, texto } from "./rps-belen-comun";
 // CodSituation (6 y 7), como el Historial: el id es de la empresa. Medido el
 // 14/11/2026: de 518 OF caían 40 finalizadas y 67 detenidas; las 13 de
 // prioridad 0 estaban todas entre ellas.
+//
+// Las visitas (tareas con aviso TP o COT colgado, p. ej. «SOLICITA … VISITA DE
+// OSCAR CON OT») no cuentan como tarea por acabar: la ficha tampoco las trata
+// como tareas. Belén, 03/12/2026: AR.26.05423 y AR.26.05289 salían con todo
+// el taller acabado solo por su COT abierto (seis OF así ese día).
+//
+// El punto de bultos, como en la ficha: unidades de la OF y las subidas.
 
 const SQL = `
   SELECT ped.CodOrder AS codigo, mo.CodManufacturingOrder AS [of], cli.Description AS cliente,
          mo.Priority AS prioridad, lin.Quantity AS cantidad, art.CodArticle AS articulo,
          CAST(art.Description AS varchar(300)) AS articuloDescripcion,
          fe.DescripcionFormaEntregaPedido AS formaEntrega, lc.TextoRotulacion AS rotulacion,
-         lin.ReceptionDemandDate AS fSol
+         lin.ReceptionDemandDate AS fSol, mo.Quantity AS cantidadOF,
+         (SELECT SUM(Quantity) FROM dbo.CPRImputationEntryProduct
+           WHERE CodCompany = '001' AND IDManufacturingOrder = mo.IDManufacturingOrder) AS subidas
   FROM dbo.FACOrderLineSL lin
   JOIN dbo.FACOrderSL ped ON ped.IDOrder = lin.IDOrder
   JOIN dbo.CPRManufacturingOrder mo ON mo.IDManufacturingOrder = lin.IDManufacturingOrder
@@ -41,7 +50,11 @@ const SQL = `
       WHERE t.IDManufacturingOrder = mo.IDManufacturingOrder AND t.PercentProgress < 100
         AND ISNULL((SELECT TOP (1) e.idestadoof FROM dbo.tgm_estadosof_olanet e
                     WHERE e.orden = mo.CodManufacturingOrder AND e.fase = t.CodMOTask
-                    ORDER BY e.fecha_cambio DESC), 0) <> 3)`;
+                    ORDER BY e.fecha_cambio DESC), 0) <> 3
+        AND NOT EXISTS (
+          SELECT 1 FROM dbo._CPRMOTask_Custom cu
+          JOIN dbo.MANMaintenanceWarning w ON w.IDMaintenanceWarning = cu.IDMaintenanceWarning
+          WHERE cu.IDMOTask = t.IDMOTask AND w.IDMaintenanceWarningType IN (${Object.keys(TIPO_AVISO).map((k) => `'${k}'`).join(", ")})))`;
 
 interface FilaRps {
   codigo: string;
@@ -54,6 +67,8 @@ interface FilaRps {
   formaEntrega: string | null;
   rotulacion: string | null;
   fSol: Date | null;
+  cantidadOF: number | null;
+  subidas: number | null;
 }
 
 /** «1 × CAMTELTOL»: unidades sin ceros de sobra y el código del artículo. */
@@ -75,6 +90,8 @@ export function aEntrega(f: FilaRps): PedidoEntregaBelen {
     formaEntrega: texto(f.formaEntrega),
     rotulacion: texto(f.rotulacion),
     fechaEntrega: iso(f.fSol),
+    cantidad: Number(f.cantidadOF) || 0,
+    subidas: Number(f.subidas) || 0,
   };
 }
 
@@ -92,6 +109,8 @@ export async function leerEntregasBelen(): Promise<PedidoEntregaBelen[]> {
         formaEntrega: null,
         rotulacion: null,
         fechaEntrega: p.fechaEntrega || null,
+        cantidad: 1,
+        subidas: 0,
       })),
     );
   }
