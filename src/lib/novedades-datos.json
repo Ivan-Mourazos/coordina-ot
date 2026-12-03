@@ -1,7 +1,7 @@
 [
   {
     "id": "2026-12-03",
-    "hasta": "5e3738a",
+    "hasta": "c753587",
     "cambios": [
       {
         "tipo": "arreglado",
@@ -21,6 +21,13 @@
         "titulo": "Pedidos por fecha solicitada ya no enseña OF acabadas que solo tenían pendiente una visita con OT",
         "apartado": "produccion",
         "tanda": 3
+      },
+      {
+        "tipo": "arreglado",
+        "titulo": "Las listas de transporte y de recoger en nave ya no dan por enviado o recogido lo que no ha salido",
+        "apartado": "produccion",
+        "detalle": "Se mira cada línea del pedido: enviado cuando está albaranada toda la cantidad, y recogido cuando la mercancía sale del almacén al apuntar la entrega.",
+        "tanda": 4
       },
       {
         "tipo": "mejor",
