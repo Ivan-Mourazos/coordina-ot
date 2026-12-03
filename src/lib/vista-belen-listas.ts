@@ -415,7 +415,7 @@ export const LISTAS_BELEN: readonly DefLista[] = [
     // del pedido en su texto: ver SQL_TRANSPORTE.
     id: "transporte",
     label: "Pedidos por transporte",
-    explica: "Pedidos que se envían por transporte: los que faltan por salir y los enviados en los últimos 60 días, con el día y el albarán del envío. Si salió con un albarán aparte que nombra el pedido, se ve «(aparte)».",
+    explica: "Pedidos con líneas que se envían por transporte: los que faltan por salir y los enviados en los últimos 60 días, con el día y el albarán del envío. Enviado = toda la cantidad de cada línea albaranada. Si salió con un albarán aparte que nombra el pedido, se ve «(aparte)».",
     filtro: { clave: "estado", titulo: "Estado" },
     columnas: [
       { clave: "pedido", titulo: "Pedido", tipo: "pedido" },
@@ -429,11 +429,12 @@ export const LISTAS_BELEN: readonly DefLista[] = [
   },
   {
     // Cristina, 25/11/2026: los de instalar en nave se entregan el día del
-    // albarán; los que recoge el cliente, el día que apunta Producción en el
-    // WF «Entrega mercancía cliente».
+    // albarán; los que recoge el cliente, el día que sale del almacén (la
+    // salida la genera el WF «Entrega mercancía cliente»). Por línea: ver
+    // SQL_NAVE (David, 03/12/2026).
     id: "nave",
     label: "Pedidos recoge/instala en nave",
-    explica: "Pedidos que recoge el cliente o se instalan en la nave: los que faltan y los entregados en los últimos 60 días. Instalar en nave, el día del albarán; recoger, el día que se apuntó en el WF de entrega.",
+    explica: "Pedidos con líneas que recoge el cliente o se instalan en la nave: los que faltan y los entregados en los últimos 60 días. Instalar en nave, el día del albarán; recoger, el día que la mercancía sale del almacén al apuntar la entrega. «Sin recoger»: tiene albarán de los últimos 90 días y aún no ha salido todo.",
     filtro: { clave: "forma", titulo: "Forma" },
     filtro2: { clave: "almacen", titulo: "Almacén" },
     columnas: [

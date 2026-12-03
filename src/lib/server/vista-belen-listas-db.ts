@@ -1092,39 +1092,48 @@ async function tiemposAbiertos(pool: sql.ConnectionPool): Promise<FilaLista[]> {
 // cliente y forma de entrega opcionales, para que su falta no esconda un aviso;
 // cada lista conserva la situación de OF que filtraba su Excel.
 
-// ─── Envíos y recogidas (Cristina, 25/11/2026) ───────────────────────────────
+// ─── Envíos y recogidas (Cristina, 25/11/2026; rehecho con David, 03/12/2026) ─
 // Una fila por pedido: los que faltan por salir (del último año) y los que
-// salieron en los últimos 60 días. La forma de entrega, la del pedido
-// (_FACOrderSL_Custom): por línea solo cambia en 10 de 1.287 pedidos.
-// Los albaranes se leen desde los de los últimos 60 días (índice por fecha):
-// partiendo de los pedidos, cruzar FACDeliveryNoteLineSL por línea tardaba 8 s.
+// salieron en los últimos 60 días. Todo se decide POR LÍNEA (David, 03/12):
+// - La forma de entrega, la de la línea (_FACOrderLineSL_Custom). La cabecera
+//   solo la propone para las líneas: en el último año 140 pedidos tienen una
+//   línea con otra forma y 406 la cabecera vacía.
+// - Enviado = DeliveredQuantity frente a la cantidad de la línea. Delivered y
+//   PendingDelivery también cambian al cumplimentar sin enviar.
+// - Recoge en nave: el albarán ya marca la cantidad entregada aunque el
+//   cliente no haya venido. Lo que dice que se recogió es la salida de almacén
+//   («Salidas a Ventas», tipo 4) que genera el WF «ENTREGA MERCANCIA
+//   CLIENTE»; su IDEntity es la línea del pedido. Los artículos que no mueven
+//   stock (STKArticleDetail.Type 4 otros, 8 sin control de existencias, 9
+//   ficticio como «NOTA») nunca tienen salida: en esos vale el albarán. Los
+//   ficticios se quedan: hay pedidos hechos solo de NOTAs (AR.26.05384, 88
+//   unidades por transporte).
+// Los albaranes se leen por fecha (índice) y luego se cruzan con las líneas:
+// partiendo de las líneas, cruzar FACDeliveryNoteLineSL tardaba 8 s.
 
-const ALBARANES_RECIENTES = `
-    recientes AS (
-      SELECT d.IDDeliveryNote, d.DeliveryNoteDate, d.CodDeliveryNote, d.IDCustomer, d.IDDeliveryNoteType
-      FROM dbo.FACDeliveryNoteSL d
-      WHERE d.CodCompany = '001' AND d.DeliveryNoteDate >= DATEADD(day, -60, CONVERT(date, GETDATE()))),
-    propio AS (
-      SELECT a.IDOrder, r.IDDeliveryNote, r.DeliveryNoteDate, r.CodDeliveryNote, r.IDDeliveryNoteType
-      FROM recientes r
-      JOIN dbo.FACDeliveryNoteLineSL l ON l.IDDeliveryNote = r.IDDeliveryNote
-      JOIN dbo.FACOrderLineSL a ON a.IDOrderLine = l.IDOrderLine
-      GROUP BY a.IDOrder, r.IDDeliveryNote, r.DeliveryNoteDate, r.CodDeliveryNote, r.IDDeliveryNoteType)`;
+/** Líneas AR del último año con esas formas de entrega, a #lineas. «falta»:
+ *  queda cantidad por albaranar y la línea sigue abierta (las cumplimentadas
+ *  sin enviar tienen PendingDelivery = 0 y no esperan nada). */
+const LINEAS_DE_FORMA = (formas: string) => `
+    SELECT l.IDOrderLine, l.IDOrder, lc.IDFormaEntrega AS forma, l.Quantity, l.DeliveredQuantity,
+           l.ReceptionDemandDate, ISNULL(ad.Type, 0) AS tipoArticulo,
+           CASE WHEN l.DeliveredQuantity < l.Quantity AND l.PendingDelivery = 1 THEN 1 ELSE 0 END AS falta
+    INTO #lineas
+    FROM dbo.FACOrderSL o
+    JOIN dbo.FACOrderLineSL l ON l.IDOrder = o.IDOrder
+    JOIN dbo._FACOrderLineSL_Custom lc ON lc.IDOrderLine = l.IDOrderLine AND lc.IDFormaEntrega IN (${formas})
+    LEFT JOIN dbo.STKArticleDetail ad ON ad.IDArticle = l.IDArticle AND ad.CodCompany = '001'
+    WHERE o.CodCompany = '001' AND o.CodOrder LIKE 'AR%' AND o.OrderDate >= DATEADD(year, -1, GETDATE())
+      AND l.Quantity > 0;`;
 
-/** Pedidos AR del último año con esa forma de entrega y algo por entregar. */
-const PENDIENTES_DE_FORMA = (formas: string) => `
-    pendientes AS (
-      SELECT o.IDOrder FROM dbo.FACOrderSL o
-      JOIN dbo._FACOrderSL_Custom oc ON oc.IDOrder = o.IDOrder AND oc.IDFormaEntrega IN (${formas})
-      WHERE o.CodCompany = '001' AND o.CodOrder LIKE 'AR%' AND o.OrderDate >= DATEADD(year, -1, GETDATE())
-        AND EXISTS (SELECT 1 FROM dbo.FACOrderLineSL a WHERE a.IDOrder = o.IDOrder AND a.PendingDelivery = 1 AND a.Delivered = 0))`;
-
-/** Líneas sin entregar y fecha solicitada (la más temprana de lo pendiente). */
-const LINEAS_DEL_PEDIDO = `
-    OUTER APPLY (
-      SELECT SUM(CASE WHEN l.PendingDelivery = 1 AND l.Delivered = 0 THEN 1 ELSE 0 END) AS pendientes,
-             MIN(CASE WHEN l.PendingDelivery = 1 AND l.Delivered = 0 AND YEAR(l.ReceptionDemandDate) > 1970 THEN l.ReceptionDemandDate END) AS solicitada
-      FROM dbo.FACOrderLineSL l WHERE l.IDOrder = p.IDOrder) li`;
+/** Albaranes del último año de esas líneas, a #albaranes. */
+const ALBARANES_DE_LAS_LINEAS = `
+    SELECT dl.IDOrderLine, d.IDDeliveryNote, d.DeliveryNoteDate, d.CodDeliveryNote, d.IDDeliveryNoteType
+    INTO #albaranes
+    FROM dbo.FACDeliveryNoteSL d
+    JOIN dbo.FACDeliveryNoteLineSL dl ON dl.IDDeliveryNote = d.IDDeliveryNote
+    WHERE d.CodCompany = '001' AND d.DeliveryNoteDate >= DATEADD(year, -1, CONVERT(date, GETDATE()))
+      AND dl.IDOrderLine IN (SELECT IDOrderLine FROM #lineas);`;
 
 // Pedidos por transporte. El albarán de envío suele ser el del propio pedido.
 // Hijos de Rivera y otros mandan con un albarán «Solo para transporte»
@@ -1138,8 +1147,7 @@ const LINEAS_DEL_PEDIDO = `
 // comodín «ENVIOS SIN PEDIDO» (AR.26.02305 → AR26/02073), y de cualquier
 // fecha del último año si el pedido sigue abierto en RPS: Producción no
 // siempre lo cierra (AR.26.02507, 04083 y 04463 seguían pendientes meses
-// después de salir).
-// Medido el 25/11/2026: 1,1 s, 260 pedidos.
+// después de salir). Es lo único que se decide por pedido: no hay línea.
 /** «ENVIOS SIN PEDIDO»: cliente comodín de algunos albaranes de transporte. */
 const CLIENTE_ENVIOS_SIN_PEDIDO = "001-031180";
 
@@ -1147,6 +1155,8 @@ const SQL_TRANSPORTE = `
     SET NOCOUNT ON;
     IF OBJECT_ID('tempdb..#envios') IS NOT NULL DROP TABLE #envios;
     IF OBJECT_ID('tempdb..#nombrados') IS NOT NULL DROP TABLE #nombrados;
+    IF OBJECT_ID('tempdb..#lineas') IS NOT NULL DROP TABLE #lineas;
+    IF OBJECT_ID('tempdb..#albaranes') IS NOT NULL DROP TABLE #albaranes;
     -- Los albaranes «Solo para transporte» del último año (unos 35) y los
     -- pedidos que nombran, en tablas temporales: como CTE, SQL Server los
     -- recalculaba en cada uso y pasaba de 60 s.
@@ -1171,45 +1181,48 @@ const SQL_TRANSPORTE = `
     CROSS APPLY (SELECT PATINDEX('%AR.[0-9][0-9].[0-9][0-9][0-9][0-9][0-9]%', e.texto) AS i) p
     JOIN dbo.FACOrderSL o ON o.CodCompany = '001' AND o.CodOrder = CAST(SUBSTRING(e.texto, p.i, 11) AS varchar(11))
     WHERE e.IDCustomer = '${CLIENTE_ENVIOS_SIN_PEDIDO}' AND p.i > 0;
+    ${LINEAS_DE_FORMA("'001-01'")}
+    ${ALBARANES_DE_LAS_LINEAS}
 
-    WITH ${ALBARANES_RECIENTES},
-    aparte AS (
+    WITH aparte AS (
       SELECT IDOrder, DeliveryNoteDate, CodDeliveryNote,
              ROW_NUMBER() OVER (PARTITION BY IDOrder ORDER BY DeliveryNoteDate DESC, CodDeliveryNote DESC) AS n
       FROM #nombrados),
-    ${PENDIENTES_DE_FORMA("'001-01'")},
-    pedidos AS (
-      SELECT o.IDOrder, o.CodOrder, o.IDCustomer
-      FROM (SELECT IDOrder FROM pendientes UNION SELECT IDOrder FROM propio WHERE IDDeliveryNoteType <> '001-2'
-            UNION SELECT a.IDOrder FROM aparte a
-             WHERE a.DeliveryNoteDate >= DATEADD(day, -60, CONVERT(date, GETDATE()))
-                OR EXISTS (SELECT 1 FROM dbo.FACOrderLineSL l WHERE l.IDOrder = a.IDOrder AND l.PendingDelivery = 1 AND l.Delivered = 0)) k
-      JOIN dbo.FACOrderSL o ON o.IDOrder = k.IDOrder
-      LEFT JOIN dbo._FACOrderSL_Custom oc ON oc.IDOrder = o.IDOrder
-      WHERE o.CodOrder LIKE 'AR%' AND (oc.IDFormaEntrega = '001-01' OR o.IDOrder IN (SELECT IDOrder FROM aparte))),
     suyo AS (
-      SELECT IDOrder, DeliveryNoteDate, CodDeliveryNote,
-             ROW_NUMBER() OVER (PARTITION BY IDOrder ORDER BY DeliveryNoteDate DESC, CodDeliveryNote DESC) AS n
-      FROM propio WHERE IDDeliveryNoteType <> '001-2')
-    SELECT p.IDOrder AS clave, CAST(NULL AS varchar(20)) AS [of], p.CodOrder AS pedido, c.Description AS cliente,
+      SELECT li.IDOrder, a.DeliveryNoteDate, a.CodDeliveryNote,
+             ROW_NUMBER() OVER (PARTITION BY li.IDOrder ORDER BY a.DeliveryNoteDate DESC, a.CodDeliveryNote DESC) AS n
+      FROM #albaranes a JOIN #lineas li ON li.IDOrderLine = a.IDOrderLine
+      WHERE a.IDDeliveryNoteType <> '001-2'),
+    resumen AS (
+      SELECT IDOrder, SUM(falta) AS faltan,
+             SUM(CASE WHEN DeliveredQuantity > 0 THEN 1 ELSE 0 END) AS enviadas,
+             MIN(CASE WHEN falta = 1 AND YEAR(ReceptionDemandDate) > 1970 THEN ReceptionDemandDate END) AS solicitada
+      FROM #lineas GROUP BY IDOrder),
+    pedidos AS (
+      SELECT IDOrder FROM resumen WHERE faltan > 0
+      UNION SELECT IDOrder FROM suyo WHERE n = 1 AND DeliveryNoteDate >= DATEADD(day, -60, CONVERT(date, GETDATE()))
+      UNION SELECT a.IDOrder FROM aparte a
+       WHERE a.DeliveryNoteDate >= DATEADD(day, -60, CONVERT(date, GETDATE()))
+          OR EXISTS (SELECT 1 FROM dbo.FACOrderLineSL l WHERE l.IDOrder = a.IDOrder AND l.PendingDelivery = 1 AND l.DeliveredQuantity < l.Quantity))
+    SELECT p.IDOrder AS clave, CAST(NULL AS varchar(20)) AS [of], o.CodOrder AS pedido, c.Description AS cliente,
            COALESCE(x.DeliveryNoteDate, s.DeliveryNoteDate) AS enviado,
            CASE WHEN x.CodDeliveryNote IS NOT NULL THEN x.CodDeliveryNote + ' (aparte)' ELSE s.CodDeliveryNote END AS albaran,
            'Sin albarán de envío localizado' AS sinEnvio,
-           li.solicitada,
-           CASE WHEN x.IDOrder IS NOT NULL OR li.pendientes = 0 THEN 'Enviado'
-                WHEN s.IDOrder IS NOT NULL THEN 'Parcial'
+           r.solicitada,
+           CASE WHEN x.IDOrder IS NOT NULL OR ISNULL(r.faltan, 0) = 0 THEN 'Enviado'
+                WHEN r.enviadas > 0 THEN 'Parcial'
                 ELSE 'Pendiente' END AS estado
     FROM pedidos p
-    LEFT JOIN dbo.FACCustomer c ON c.IDCustomer = p.IDCustomer
+    JOIN dbo.FACOrderSL o ON o.IDOrder = p.IDOrder AND o.CodOrder LIKE 'AR%'
+    LEFT JOIN dbo.FACCustomer c ON c.IDCustomer = o.IDCustomer
     LEFT JOIN aparte x ON x.IDOrder = p.IDOrder AND x.n = 1
     LEFT JOIN suyo s ON s.IDOrder = p.IDOrder AND s.n = 1
-    ${LINEAS_DEL_PEDIDO}
-    ORDER BY CASE WHEN x.IDOrder IS NULL AND li.pendientes > 0 THEN 0 ELSE 1 END,
-             CASE WHEN x.IDOrder IS NULL AND li.pendientes > 0 AND li.solicitada IS NULL THEN 1 ELSE 0 END,
-             CASE WHEN x.IDOrder IS NULL AND li.pendientes > 0 THEN li.solicitada END,
-             COALESCE(x.DeliveryNoteDate, s.DeliveryNoteDate) DESC, p.CodOrder;
-    DROP TABLE #envios;
-    DROP TABLE #nombrados;`;
+    LEFT JOIN resumen r ON r.IDOrder = p.IDOrder
+    ORDER BY CASE WHEN x.IDOrder IS NULL AND r.faltan > 0 THEN 0 ELSE 1 END,
+             CASE WHEN x.IDOrder IS NULL AND r.faltan > 0 AND r.solicitada IS NULL THEN 1 ELSE 0 END,
+             CASE WHEN x.IDOrder IS NULL AND r.faltan > 0 THEN r.solicitada END,
+             COALESCE(x.DeliveryNoteDate, s.DeliveryNoteDate) DESC, o.CodOrder;
+    DROP TABLE #envios; DROP TABLE #nombrados; DROP TABLE #lineas; DROP TABLE #albaranes;`;
 
 // El almacén de donde sale (Belén, 25/11/2026: filtrar por Expediciones,
 // Bergondo…). El de las LÍNEAS, no el de la cabecera: en los pedidos de nave
@@ -1224,64 +1237,109 @@ const ALMACEN_DEL_PEDIDO = `
       JOIN dbo.GENWarehouse w ON w.IDWarehouse = x.IDWarehouse
       ORDER BY x.orden) alm`;
 
-// Recoge o instala en nave. Instalar en nave (001-03): se entrega el día del
-// albarán (Cristina: «sempre cadran»). Recoge en nave (001-04): el albarán se
-// hace antes y el día de verdad lo apunta Producción en el WF «ENTREGA
-// MERCANCIA CLIENTE» (campo Fecha del formulario, con el albarán en el campo
-// Albaran). Desde 09/2026 solo el 45 % coincide con el albarán; de media, 5
-// días después. El WF se lee una vez para todos: buscándolo fila a fila
-// tardaba 33 s. Medido el 25/11/2026: 2,4 s, 308 pedidos.
+// Recoge o instala en nave, por línea. Instalar en nave (001-03): se entrega
+// el día del albarán (Cristina: «sempre cadran»). Recoge en nave (001-04):
+// el albarán se hace antes; la recogida es la salida de almacén que genera el
+// WF (ver arriba), con su fecha. Si el artículo no mueve stock no hay salida:
+// ahí lo único que queda es el propio WF (con albarán y fecha); sin él, sin
+// recoger. Del WF también salen quién lo apuntó y las observaciones; se lee
+// una vez para todos (fila a fila tardaba 33 s).
+// Estado del pedido: «Pendiente» si ninguna línea tiene albarán; «Sin
+// recoger» si alguna línea albaranada no ha salido; «Parcial» si aún queda
+// algo por albaranar; si no, «Entregado».
+// «Sin recoger» solo mira albaranes de los últimos 90 días. Medido el
+// 03/12/2026: de 285 pedidos con una línea sin salida en el último año, 230
+// eran de antes, casi ninguno con WF: se recogieron sin apuntarlo. El WF se
+// lee de esos mismos 90 días.
+const DIAS_SIN_RECOGER = 90;
 const SQL_NAVE = `
-    WITH ${ALBARANES_RECIENTES},
-    ${PENDIENTES_DE_FORMA("'001-03', '001-04'")},
-    pedidos AS (
-      SELECT o.IDOrder, o.CodOrder, o.IDCustomer, oc.IDFormaEntrega
-      FROM (SELECT IDOrder FROM pendientes UNION SELECT IDOrder FROM propio) k
-      JOIN dbo.FACOrderSL o ON o.IDOrder = k.IDOrder
-      JOIN dbo._FACOrderSL_Custom oc ON oc.IDOrder = o.IDOrder
-      WHERE o.CodOrder LIKE 'AR%' AND oc.IDFormaEntrega IN ('001-03', '001-04')),
+    SET NOCOUNT ON;
+    IF OBJECT_ID('tempdb..#lineas') IS NOT NULL DROP TABLE #lineas;
+    IF OBJECT_ID('tempdb..#albaranes') IS NOT NULL DROP TABLE #albaranes;
+    IF OBJECT_ID('tempdb..#salidas') IS NOT NULL DROP TABLE #salidas;
+    IF OBJECT_ID('tempdb..#wf') IS NOT NULL DROP TABLE #wf;
+    ${LINEAS_DE_FORMA("'001-03', '001-04'")}
+    ${ALBARANES_DE_LAS_LINEAS}
+    -- IDEntity no tiene índice: se filtra antes por fecha (cruzarlo sin más
+    -- pasaba de 2 minutos). Sin corchetes, IDEntity da error de sintaxis.
+    SELECT m.[IDEntity] AS IDOrderLine, SUM(m.Quantity) AS cantidad, MAX(m.MovementDate) AS fecha
+    INTO #salidas
+    FROM dbo.STKWarehouseMovement m
+    JOIN dbo.STKMovementType t ON t.IDMovementType = m.IDMovementType AND t.CodMovementType = '4'
+    WHERE m.CodCompany = '001' AND m.MovementDate >= DATEADD(year, -1, CONVERT(date, GETDATE()))
+      AND m.[IDEntity] IN (SELECT IDOrderLine FROM #lineas WHERE forma = '001-04')
+    GROUP BY m.[IDEntity];
+    SELECT t.WorkflowInstanceID,
+           MAX(CASE WHEN f.Caption = 'Albaran' THEN f.EntityIDValue END) AS alb,
+           MAX(CASE WHEN f.Caption = 'Fecha' THEN f.DateValue END) AS fecha,
+           MAX(CASE WHEN f.Caption = 'Observaciones' THEN CAST(f.TextValue AS varchar(300)) END) AS obs,
+           MAX(t.CompletedBy) AS quien
+    INTO #wf
+    FROM dbo.BPMTask t
+    JOIN dbo.BPMWorkflow w ON w.IDWorkflow = t.IDWorkflow
+    JOIN dbo.BPMDataFormTask d ON d.IDTask = t.IDTask
+    JOIN dbo.BPMDataFormField f ON f.IDDataFormTask = d.IDDataFormTask
+    WHERE t.CodCompany = '001' AND w.Description = 'ENTREGA MERCANCIA CLIENTE'
+      AND t.CreationDate >= DATEADD(day, -${DIAS_SIN_RECOGER}, CONVERT(date, GETDATE()))
+    GROUP BY t.WorkflowInstanceID;
+
+    WITH linea AS (
+      SELECT li.IDOrder, li.forma, li.falta, li.ReceptionDemandDate, li.DeliveredQuantity,
+             CASE WHEN li.forma <> '001-04' THEN 'albaran'
+                  WHEN li.tipoArticulo IN (1, 2, 3) THEN 'salida' ELSE 'wf' END AS como,
+             s.cantidad AS salida, s.fecha AS fechaSalida, u.fecha AS fechaAlbaran, u.fechaWF
+      FROM #lineas li
+      LEFT JOIN #salidas s ON s.IDOrderLine = li.IDOrderLine
+      OUTER APPLY (
+        SELECT MAX(a.DeliveryNoteDate) AS fecha, MAX(w.fecha) AS fechaWF
+        FROM #albaranes a LEFT JOIN #wf w ON w.alb = a.IDDeliveryNote
+        WHERE a.IDOrderLine = li.IDOrderLine) u),
+    resumen AS (
+      SELECT IDOrder,
+             SUM(falta) AS faltan,
+             SUM(CASE WHEN DeliveredQuantity > 0 THEN 1 ELSE 0 END) AS albaranadas,
+             SUM(CASE WHEN DeliveredQuantity > 0
+                       AND fechaAlbaran >= DATEADD(day, -${DIAS_SIN_RECOGER}, CONVERT(date, GETDATE()))
+                       AND ((como = 'salida' AND ISNULL(salida, 0) < DeliveredQuantity) OR (como = 'wf' AND fechaWF IS NULL))
+                      THEN 1 ELSE 0 END) AS sinRecoger,
+             MAX(CASE como WHEN 'salida' THEN fechaSalida WHEN 'wf' THEN fechaWF ELSE fechaAlbaran END) AS entregado,
+             MIN(forma) AS forma1, MAX(forma) AS forma2,
+             MIN(CASE WHEN falta = 1 AND YEAR(ReceptionDemandDate) > 1970 THEN ReceptionDemandDate END) AS solicitada
+      FROM linea GROUP BY IDOrder),
     albaran AS (
-      SELECT pr.IDOrder, pr.DeliveryNoteDate, pr.CodDeliveryNote,
-             ROW_NUMBER() OVER (PARTITION BY pr.IDOrder ORDER BY pr.DeliveryNoteDate DESC, pr.CodDeliveryNote DESC) AS n
-      FROM pedidos p JOIN propio pr ON pr.IDOrder = p.IDOrder),
-    wf AS (
-      SELECT t.WorkflowInstanceID,
-             MAX(CASE WHEN f.Caption = 'Albaran' THEN f.EntityIDValue END) AS alb,
-             MAX(CASE WHEN f.Caption = 'Fecha' THEN f.DateValue END) AS fecha,
-             MAX(CASE WHEN f.Caption = 'Observaciones' THEN CAST(f.TextValue AS varchar(300)) END) AS obs,
-             MAX(t.CompletedBy) AS quien
-      FROM dbo.BPMTask t
-      JOIN dbo.BPMWorkflow w ON w.IDWorkflow = t.IDWorkflow
-      JOIN dbo.BPMDataFormTask d ON d.IDTask = t.IDTask
-      JOIN dbo.BPMDataFormField f ON f.IDDataFormTask = d.IDDataFormTask
-      WHERE t.CodCompany = '001' AND w.Description = 'ENTREGA MERCANCIA CLIENTE'
-        AND t.CreationDate >= DATEADD(day, -90, CONVERT(date, GETDATE()))
-      GROUP BY t.WorkflowInstanceID),
-    recogida AS (
-      SELECT pr.IDOrder, wf.fecha, wf.quien, wf.obs,
-             ROW_NUMBER() OVER (PARTITION BY pr.IDOrder ORDER BY wf.fecha DESC) AS n
-      FROM wf JOIN propio pr ON pr.IDDeliveryNote = wf.alb
-      WHERE wf.fecha IS NOT NULL)
-    SELECT p.IDOrder AS clave, CAST(NULL AS varchar(20)) AS [of], p.CodOrder AS pedido, c.Description AS cliente,
-           CASE p.IDFormaEntrega WHEN '001-04' THEN 'Recoge' ELSE 'Instala en nave' END AS forma,
-           CASE p.IDFormaEntrega WHEN '001-04' THEN r.fecha ELSE a.DeliveryNoteDate END AS entregado,
-           CASE WHEN a.IDOrder IS NULL THEN 'Sin albarán' ELSE 'Sin fecha de recogida' END AS sinEntrega,
+      SELECT li.IDOrder, a.IDDeliveryNote, a.DeliveryNoteDate, a.CodDeliveryNote,
+             ROW_NUMBER() OVER (PARTITION BY li.IDOrder ORDER BY a.DeliveryNoteDate DESC, a.CodDeliveryNote DESC) AS n
+      FROM #albaranes a JOIN #lineas li ON li.IDOrderLine = a.IDOrderLine),
+    apunte AS (
+      SELECT a.IDOrder, w.quien, w.obs,
+             ROW_NUMBER() OVER (PARTITION BY a.IDOrder ORDER BY w.fecha DESC) AS n
+      FROM #wf w JOIN albaran a ON a.IDDeliveryNote = w.alb),
+    pedidos AS (
+      SELECT IDOrder FROM resumen
+      WHERE faltan > 0 OR sinRecoger > 0 OR entregado >= DATEADD(day, -60, CONVERT(date, GETDATE())))
+    SELECT p.IDOrder AS clave, CAST(NULL AS varchar(20)) AS [of], o.CodOrder AS pedido, c.Description AS cliente,
+           CASE WHEN r.forma1 <> r.forma2 THEN 'Recoge e instala en nave'
+                WHEN r.forma1 = '001-04' THEN 'Recoge' ELSE 'Instala en nave' END AS forma,
+           r.entregado,
+           CASE WHEN a.IDOrder IS NULL THEN 'Sin albarán' ELSE 'Sin recoger' END AS sinEntrega,
            a.CodDeliveryNote AS albaran, a.DeliveryNoteDate AS fechaAlbaran,
-           r.quien, r.obs, li.solicitada, alm.almacen,
-           CASE WHEN a.IDOrder IS NULL THEN 'Pendiente'
-                WHEN p.IDFormaEntrega = '001-04' AND r.IDOrder IS NULL THEN 'Sin recoger'
-                WHEN li.pendientes > 0 THEN 'Parcial'
+           w.quien, w.obs, r.solicitada, alm.almacen,
+           CASE WHEN r.albaranadas = 0 THEN 'Pendiente'
+                WHEN r.sinRecoger > 0 THEN 'Sin recoger'
+                WHEN r.faltan > 0 THEN 'Parcial'
                 ELSE 'Entregado' END AS estado
     FROM pedidos p
-    LEFT JOIN dbo.FACCustomer c ON c.IDCustomer = p.IDCustomer
+    JOIN resumen r ON r.IDOrder = p.IDOrder
+    JOIN dbo.FACOrderSL o ON o.IDOrder = p.IDOrder
+    LEFT JOIN dbo.FACCustomer c ON c.IDCustomer = o.IDCustomer
     LEFT JOIN albaran a ON a.IDOrder = p.IDOrder AND a.n = 1
-    LEFT JOIN recogida r ON r.IDOrder = p.IDOrder AND r.n = 1
+    LEFT JOIN apunte w ON w.IDOrder = p.IDOrder AND w.n = 1
     ${ALMACEN_DEL_PEDIDO}
-    ${LINEAS_DEL_PEDIDO}
     ORDER BY CASE WHEN a.IDOrder IS NULL THEN 0 ELSE 1 END,
-             CASE WHEN a.IDOrder IS NULL AND li.solicitada IS NULL THEN 1 ELSE 0 END,
-             CASE WHEN a.IDOrder IS NULL THEN li.solicitada END,
-             COALESCE(r.fecha, a.DeliveryNoteDate) DESC, p.CodOrder`;
+             CASE WHEN a.IDOrder IS NULL AND r.solicitada IS NULL THEN 1 ELSE 0 END,
+             CASE WHEN a.IDOrder IS NULL THEN r.solicitada END,
+             r.entregado DESC, o.CodOrder;
+    DROP TABLE #lineas; DROP TABLE #albaranes; DROP TABLE #salidas; DROP TABLE #wf;`;
 
 // ─── El registro ─────────────────────────────────────────────────────────────
 
