@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { guardarMutacion, leerOverlay } from "@/lib/server/estado-db";
+import { ConflictoAutor, guardarMutacion, leerOverlay } from "@/lib/server/estado-db";
 import { cortarFichajeDeOF, leerFichaje } from "@/lib/server/fichaje-db";
 import { abierto } from "@/lib/fichaje";
 import { prepararPaseRevision } from "@/lib/pase-revision";
@@ -271,12 +271,25 @@ export async function POST(req: Request) {
     cerradaRps: esVolverAPlantear ? null : (guardadas.get(c.ofId)?.cerradaRps ?? null),
   }));
 
+  // Dos personas cogiendo lo mismo: gana la primera. A cada OF a la que este
+  // cambio le PONE autor se le exige que siga siendo de quien el navegador
+  // creía (nadie, o el compañero al que se la coges a sabiendas). Si mientras
+  // tanto la ha cogido otro, no se guarda nada. Sin esto ganaba el último, y
+  // el primero se enteraba al rato viendo otro nombre en su pedido.
+  const previoDe = new Map(previosAplicables.map((p) => [p.ofId, p]));
+  const autorEsperado: Record<string, string | null> = {};
+  for (const c of cambiosConMarca) {
+    const p = previoDe.get(c.ofId);
+    if (p && c.autorId !== null && c.autorId !== p.autorId) autorEsperado[c.ofId] = p.autorId;
+  }
+
   try {
     guardarMutacion({
       operarioId,
       motivo: body.motivo,
       cambiosOF: cambiosConMarca,
       previosOF: previosAplicables,
+      autorEsperado: Object.keys(autorEsperado).length > 0 ? autorEsperado : undefined,
       completarPedidoId,
       seccion,
       ofIdsPedido,
@@ -290,6 +303,10 @@ export async function POST(req: Request) {
         : undefined,
     });
   } catch (e) {
+    if (e instanceof ConflictoAutor) {
+      const conflictos = e.conflictos.map((c) => ({ ...c, nombre: leerPersona(c.autorId)?.nombre ?? c.autorId }));
+      return NextResponse.json({ error: e.message, conflictos }, { status: 409 });
+    }
     if (!body.pasarRevision) throw e;
     console.error("[estado] no se pudo guardar el pase a revisión:", e);
     return NextResponse.json({ error: "No se ha podido guardar el pase a revisión. Ninguna OF se ha enviado; vuelve a intentarlo." }, { status: 500 });

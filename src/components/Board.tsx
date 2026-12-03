@@ -122,6 +122,18 @@ import {
   type OrdenLista,
 } from "@/lib/filtros";
 
+/** Una OF que otra persona cogió antes que tú (409 de /api/estado). */
+interface ConflictoAutorOF {
+  ofId: string;
+  autorId: string;
+  nombre: string;
+}
+type ResultadoGuardado = { ok: true } | { ok: false; conflictos?: ConflictoAutorOF[] };
+
+/** Cada cuánto se pregunta si ha cambiado algo (GET /api/tablero/cambios). Es
+ *  un número en memoria del servidor: no toca RPS ni la BD. */
+const SONDEO_CAMBIOS_MS = 2_000;
+
 const IDENTITY_KEY = "coordina-operario-id";
 /** La sección que se está mirando, si se eligió a mano. */
 const SECCION_KEY = "coordina-seccion";
@@ -713,6 +725,10 @@ export function Board({
   // Cuenta los POST de fichaje emitidos: la carga inicial (GET por miId) no
   // debe pisar con un snapshot viejo un POST disparado después de arrancar.
   const postSeqRef = useRef(0);
+  // Pedir el tablero y mi fichaje YA, sin esperar a su vuelta de 30 s. Los
+  // rellenan sus efectos; los usan el sondeo de cambios y el choque al coger.
+  const refrescarTableroRef = useRef<(() => void) | null>(null);
+  const refrescarFichajeRef = useRef<(() => void) | null>(null);
   const revisionGuardadaSeq = useRef(0);
   // Guardados del tablero (POST /api/estado), en fila: ver lib/cola-guardados.
   const colaGuardados = useRef<ColaGuardados | null>(null);
@@ -776,12 +792,51 @@ export function Board({
       }
     };
     void traer();
+    refrescarTableroRef.current = () => void traer();
     const id = setInterval(traer, 30_000);
-    return () => clearInterval(id);
+    return () => {
+      clearInterval(id);
+      refrescarTableroRef.current = null;
+    };
     // `miId` va en las dependencias a propósito: al elegir quién eres —o al
     // cambiar de persona— hay que volver a preguntar, porque la sección puede
     // ser otra y con ella toda la lista de trabajo.
   }, [setPedidosSync, miId, seccionVista]);
+  // ── Lo que guarda un compañero, al momento ──
+  // La vuelta de 30 s de arriba se queda como red. Esto pregunta cada 2 s un
+  // número que el servidor sube con cada guardado (ver cambios-tablero.ts) y,
+  // solo si ha cambiado, pide el tablero y mi fichaje. Lo que más importa: un
+  // pedido que coge Jaime deja de salirte libre en un par de segundos, no en
+  // medio minuto, que era el rato en que dos personas cogían el mismo.
+  // Con la pestaña oculta no pregunta; al volver a ella, sí, enseguida.
+  useEffect(() => {
+    let ultima: string | null = null;
+    let vivo = true;
+    const mirar = async () => {
+      if (document.hidden) return;
+      try {
+        const r = await fetch("/api/tablero/cambios", { cache: "no-store" });
+        if (!r.ok || !vivo) return;
+        const { v } = (await r.json()) as { v: string };
+        if (ultima !== null && v !== ultima) {
+          refrescarTableroRef.current?.();
+          refrescarFichajeRef.current?.();
+        }
+        ultima = v;
+      } catch {
+        // sin red: la siguiente vuelta lo reintenta
+      }
+    };
+    void mirar();
+    const id = setInterval(mirar, SONDEO_CAMBIOS_MS);
+    const alVolver = () => void mirar();
+    document.addEventListener("visibilitychange", alVolver);
+    return () => {
+      vivo = false;
+      clearInterval(id);
+      document.removeEventListener("visibilitychange", alVolver);
+    };
+  }, []);
   // ── Filtros: UNOS POR VISTA, no unos compartidos ──
   // Antes había un solo juego para Asignar, Lista y Revisión mientras cada
   // vista escondía controles distintos: ponías Estado="Aprobada" en la Lista,
@@ -1534,7 +1589,15 @@ export function Board({
   // El servidor guarda el snapshot completo de flujo de cada OF tocada
   // (autor, revisor, estado, observación); getTablero() lo fusiona al servir,
   // así el tablero sobrevive recargas y se comparte entre navegadores.
-  const persistir = useCallback(
+  // Cuando otro coge lo que tú ibas a coger (ver `ConflictoAutor` en
+  // estado-db.ts): qué pedido y quién, para el aviso de arriba.
+  const [yaCogido, setYaCogido] = useState<{ codigos: string[]; nombres: string[] } | null>(null);
+  const avisarYaCogido = useCallback((conflictos: ConflictoAutorOF[]) => {
+    const ids = new Set(conflictos.map((c) => c.ofId));
+    const codigos = [...new Set(pedidosRef.current.filter((p) => p.ofs.some((o) => ids.has(o.id))).map((p) => p.codigo))];
+    setYaCogido({ codigos, nombres: [...new Set(conflictos.map((c) => c.nombre))] });
+  }, []);
+  const guardarEstado = useCallback(
     (payload: {
       motivo: string;
       previosOF?: Array<{
@@ -1592,19 +1655,39 @@ export function Board({
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ ...payload, operarioId: miId, seccion: payload.seccion ?? seccionActual }),
         })
-          .then((r) => {
+          .then(async (r): Promise<ResultadoGuardado> => {
+            if (r.status === 409) {
+              const d = (await r.json().catch(() => null)) as { conflictos?: ConflictoAutorOF[] } | null;
+              if (d?.conflictos?.length) {
+                // Otro lo cogió antes. No se ha guardado nada: se dice quién
+                // (el tablero se trae abajo, al salir de la cola).
+                avisarYaCogido(d.conflictos);
+                return { ok: false, conflictos: d.conflictos };
+              }
+            }
             if (!r.ok) throw new Error(`HTTP ${r.status}`);
-            return true;
+            return { ok: true };
           })
-          .catch((e) => {
+          .catch((e): ResultadoGuardado => {
             // La UI ya aplicó el cambio (optimista). Si el guardado falla, el
             // siguiente polling repondrá la verdad del servidor.
             console.warn("[coordina] no se pudo guardar el cambio:", e);
-            return false;
+            return { ok: false };
           }),
-      );
+      ).then((r) => {
+        // Tras un choque, el tablero YA: es lo que deshace lo pintado y enseña
+        // quién lo tiene. FUERA de la cola y no dentro: el sondeo descarta lo
+        // que pidió mientras había un guardado en vuelo (ver `traer`), y desde
+        // dentro este guardado aún contaba como en vuelo.
+        if (!r.ok && r.conflictos) refrescarTableroRef.current?.();
+        return r;
+      });
     },
-    [miId, seccionActual],
+    [miId, seccionActual, avisarYaCogido],
+  );
+  const persistir = useCallback(
+    async (payload: Parameters<typeof guardarEstado>[0]) => (await guardarEstado(payload)).ok,
+    [guardarEstado],
   );
 
   const snapshotDe = (of: OF) => ({
@@ -2076,9 +2159,11 @@ export function Board({
     // a mandar esa OF —`ficharOFs` reenvía lo que cree tener abierto— y la
     // reabriría, imputándome tiempo de un trabajo que ya no es mío.
     const id = setInterval(() => traer(false), 30_000);
+    refrescarFichajeRef.current = () => traer(false);
     return () => {
       cancelado = true;
       clearInterval(id);
+      refrescarFichajeRef.current = null;
     };
   }, [miId, anotarDesfase, loginActivo, espectador]);
 
@@ -2221,10 +2306,12 @@ export function Board({
    *  "plantear": la revisión tiene su propia acción y sus propias reglas de
    *  quién puede empezarla. */
   const arrancarFichaje = useCallback(
-    (ofIds: string[], rol: Rol) => {
-      ficharOFs(ofIds, rol);
-      if (rol !== "plantear" || !miId) return;
-      const ids = new Set(ofIds);
+    async (pulsadas: string[], rol: Rol) => {
+      if (rol !== "plantear" || !miId) {
+        ficharOFs(pulsadas, rol);
+        return;
+      }
+      let ofIds = pulsadas;
 
       // Fichar en algo que no es de nadie ES cogerlo. Desde la bandeja de "Sin
       // asignar" se podía poner el reloj en marcha sin quedarse la OF, y ahí
@@ -2236,13 +2323,36 @@ export function Board({
       // Se asignan solo las que estaban SIN autor. Fichar en la OF de un
       // compañero no te la quita: eso ya lo avisa `ficharAvisandoSiEsAjeno` y
       // sigue siendo suya, que es como se echa una mano.
+      //
+      // Y SE COGE ANTES DE ARRANCAR EL RELOJ, esperando al servidor (Iván,
+      // 03/12/2026: dos personas cogían el mismo pedido y se enteraban al rato
+      // viendo otro autor). El servidor comprueba que siga libre; si alguien se
+      // ha adelantado, esas OF no se fichan y sale quién las tiene. Antes iba
+      // al revés —reloj primero, autor después y sin comprobar— y ganaba el
+      // último en guardar, con los dos relojes corriendo.
+      const pulsadasSet = new Set(pulsadas);
       const huerfanas = pedidosRef.current
         .flatMap((p) => p.ofs)
-        .filter((of) => ids.has(of.id) && of.autorId === null)
-        .map((of) => of.id);
+        .filter((of) => pulsadasSet.has(of.id) && of.autorId === null);
       if (huerfanas.length > 0) {
-        mut(new Set(huerfanas), (of) => ({ ...of, autorId: miId }), "asignar");
+        const libres = new Set(huerfanas.map((of) => of.id));
+        mut(libres, (of) => ({ ...of, autorId: miId })); // se pinta ya
+        const r = await guardarEstado({
+          motivo: "asignar",
+          cambiosOF: huerfanas.map((of) => snapshotDe({ ...of, autorId: miId })),
+          previosOF: huerfanas.map(snapshotDe),
+        });
+        // Sin red u otro fallo se sigue como antes: el reloj es lo que no se
+        // puede perder, y el siguiente sondeo trae la verdad. Solo un choque
+        // de verdad (otro la cogió) impide fichar.
+        if (!r.ok && r.conflictos?.length) {
+          const perdidas = new Set(r.conflictos.map((c) => c.ofId));
+          ofIds = ofIds.filter((id) => !perdidas.has(id));
+          if (ofIds.length === 0) return;
+        }
       }
+      ficharOFs(ofIds, rol);
+      const ids = new Set(ofIds);
 
       // El estado va después: `empezar_planteo` exige autor, así que sobre una
       // OF de la bandeja `aplicarAccion` lanzaba y la dejaba en "pendiente"
@@ -2267,7 +2377,7 @@ export function Board({
         }, accion);
       }
     },
-    [ficharOFs, mut, miId],
+    [ficharOFs, mut, miId, guardarEstado],
   );
 
   // Último tramo del embudo de avisos: fichar en OFs asignadas a OTRO está
@@ -3050,6 +3160,17 @@ export function Board({
             Abrir el pedido
           </button>
           <button className="text-xs underline" onClick={() => setSinRevisor(null)}>Cerrar</button>
+        </div>
+      )}
+      {yaCogido && (
+        <div role="alert" className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-amber-500/30 bg-amber-500/10 px-5 py-2">
+          <p className="text-xs font-bold text-text">
+            {yaCogido.codigos.length > 0 ? yaCogido.codigos.join(", ") : "Ese pedido"} lo acaba de coger {yaCogido.nombres.join(" y ")}
+          </p>
+          <p className="min-w-0 flex-1 text-[11px] text-text-muted">
+            Se te ha adelantado: sigue siendo suyo y tu reloj no corre en ello.
+          </p>
+          <button className="text-xs underline" onClick={() => setYaCogido(null)}>Cerrar</button>
         </div>
       )}
       {pasandoParcial && (

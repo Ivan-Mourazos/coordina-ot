@@ -8,6 +8,7 @@ import { encolarFichaje } from "@/lib/server/olanet-outbox";
 import { ofEnCierre } from "@/lib/server/cierre-of-en-curso";
 import { fichar, pausar } from "@/lib/fichaje";
 import { identidad } from "@/lib/server/sesion";
+import { marcarCambioTablero } from "@/lib/server/cambios-tablero";
 import type { Rol } from "@/lib/types";
 
 // ─── /api/fichaje ────────────────────────────────────────────────────────────
@@ -102,6 +103,10 @@ export async function POST(req: Request) {
     );
 
   guardarFichaje(operarioId, nuevo);
+  // Quién está fichando qué también se ve en el tablero de los demás. Aquí y no
+  // en guardarFichaje: ese lo llama también el latido, cada 30 s por persona,
+  // y cada latido haría que todos pidieran el tablero entero.
+  marcarCambioTablero();
   // El fichaje pasa a la cola de salida hacia OLANET: líneas de tiempo de los
   // intervalos ya cerrados, y movimientos de fase de todos (un intervalo
   // abierto ya genera su "iniciada"). encolarFichaje no lanza a propósito: que

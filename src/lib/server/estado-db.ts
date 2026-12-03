@@ -8,6 +8,7 @@ import type { FilaOverlayConSeccion, FilaOverlayOf } from "@/lib/integracion";
 import type { MovimientoRegistrado } from "../metricas";
 import { SECCION_POR_DEFECTO, seccionDeRecurso, type SeccionId } from "../secciones";
 import { condicionMetricasSeccionSql, seccionConocidaDeOperario, seccionDeOperario } from "./operarios";
+import { marcarCambioTablero } from "./cambios-tablero";
 
 // ─── BD propia de CoordinaOT (SQLite) ────────────────────────────────────────
 // Guarda el estado del flujo de OT que RPS no conoce. Fichero único en
@@ -2103,6 +2104,19 @@ export interface Mutacion {
    *  "Volver a plantear": la OF deja de estar retenida y vuelve a depender
    *  solo de lo que traiga RPS/OLANET. */
   quitarRetenida?: string[];
+  /** De quién creía el navegador que era cada OF a la que le pone autor.
+   *  Si al guardar resulta que ya es de otra persona, no se guarda NADA y se
+   *  lanza `ConflictoAutor`: dos personas cogiendo el mismo pedido, gana la
+   *  primera. Ver `api/estado` y Board.tsx `arrancarFichaje`. */
+  autorEsperado?: Record<string, string | null>;
+}
+
+/** Alguien ha cogido la OF mientras tu pantalla aún la enseñaba como antes. */
+export class ConflictoAutor extends Error {
+  constructor(public readonly conflictos: Array<{ ofId: string; autorId: string }>) {
+    super("Otra persona acaba de coger este trabajo.");
+    this.name = "ConflictoAutor";
+  }
 }
 
 /** Aplica una mutación completa en una transacción y la deja en el log. */
@@ -2162,6 +2176,21 @@ export function guardarMutacion(m: Mutacion): void {
   const previoCliente = new Map((m.previosOF ?? []).map((p) => [p.ofId, p]));
 
   db.transaction(() => {
+    // Primero el candado de autor, dentro de la transacción: entre leer y
+    // escribir no se cuela nadie. Solo las OF que YA tienen fila: una que
+    // CoordinaOT no ha tocado nunca la ve igual el navegador que el servidor
+    // (sale de RPS), así que no hay foto vieja que comparar.
+    if (m.autorEsperado) {
+      const conflictos: Array<{ ofId: string; autorId: string }> = [];
+      for (const c of m.cambiosOF ?? []) {
+        if (!Object.hasOwn(m.autorEsperado, c.ofId)) continue;
+        const guardado = leerPrevio.get(c.ofId) as CambioOF | undefined;
+        const actual = guardado?.autorId ?? null;
+        if (guardado && actual !== null && actual !== m.autorEsperado[c.ofId] && actual !== c.autorId)
+          conflictos.push({ ofId: c.ofId, autorId: actual });
+      }
+      if (conflictos.length > 0) throw new ConflictoAutor(conflictos);
+    }
     // Se lee ANTES de los upserts: después ya solo quedaría el estado nuevo.
     const previos = (m.cambiosOF ?? [])
       .map(
@@ -2238,6 +2267,8 @@ export function guardarMutacion(m: Mutacion): void {
       }),
     );
   })();
+  // Los demás navegadores lo piden al momento (ver cambios-tablero.ts).
+  marcarCambioTablero();
 }
 
 export interface AccionLog {
