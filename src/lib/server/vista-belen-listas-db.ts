@@ -407,11 +407,18 @@ async function tareasConTiempo(
 // Iván, 16/11/2026: fuera las que ya están hechas aunque RPS no las cierre:
 // bultos todos subidos y todas sus tareas finalizadas (RPS al 100 % u OLANET,
 // el mismo criterio que la ficha). Caso: AR.21.00731, «Lanzada» desde 2021.
+// Belén, 03/12/2026: también las que tienen tiempo en unas operaciones y en
+// otra no. Caso: AR.26.05861, OF 0234560, con corte, confección y ollaos
+// medidos y PLANTEAR (OTEC-A) a 0. Solo cuentan operaciones con máquina y por
+// hacer: las «Materiales» sin máquina van siempre a 0 (20 OF el 03/12/2026).
+// Medido el 03/12/2026: las parciales eran 2 OF; la consulta, 1,8 s.
+const OPERACION_SIN_TIEMPO = `ISNULL(t.ExecutionTime, 0) = 0 AND ISNULL(t.PercentProgress, 0) < 100
+        AND EXISTS (SELECT 1 FROM dbo.CPRMOResourceMachine rm WHERE rm.IDMOTask = t.IDMOTask)`;
 const SQL_SIN_TIEMPOS = `
     WITH ${SUBIDAS}
     SELECT mo.IDManufacturingOrder AS clave, mo.CodManufacturingOrder AS [of], pedido.pedido, pedido.cliente,
            mo.Priority AS prioridad, CAST(art.Description AS varchar(300)) AS articulo,
-           ops.operaciones, sit.Description AS situacion, pedido.fechaExigida AS fechaSolicitada,
+           ops.operaciones, faltan.sinTiempo, sit.Description AS situacion, pedido.fechaExigida AS fechaSolicitada,
            CASE WHEN ISNULL(subidas.cantidad, 0) >= mo.Quantity AND mo.Quantity > 0 THEN 1 ELSE 0 END AS bultosSubidos
     FROM dbo.CPRManufacturingOrder mo
     LEFT JOIN subidas ON subidas.IDManufacturingOrder = mo.IDManufacturingOrder
@@ -422,10 +429,20 @@ const SQL_SIN_TIEMPOS = `
     CROSS APPLY (
       SELECT COUNT(*) AS operaciones FROM dbo.CPRMOTask t WHERE t.IDManufacturingOrder = mo.IDManufacturingOrder
     ) ops
+    CROSS APPLY (
+      -- Sin STRING_AGG: el SQL Server de RPS es anterior a 2017.
+      SELECT STUFF((
+        SELECT ', ' + RTRIM(t.CodMOTask) + ' ' + RTRIM(CAST(t.Description AS varchar(60)))
+        FROM dbo.CPRMOTask t
+        WHERE t.IDManufacturingOrder = mo.IDManufacturingOrder AND ${OPERACION_SIN_TIEMPO}
+        ORDER BY t.CodMOTask
+        FOR XML PATH(''), TYPE).value('.', 'varchar(max)'), 1, 2, '') AS sinTiempo
+    ) faltan
     WHERE mo.CodCompany = '001' AND sit.CodSituation IN ('1', '2', '3', '4', '5')
       AND art.CodArticle <> 'diseño' AND ops.operaciones > 0
-      AND NOT EXISTS (SELECT 1 FROM dbo.CPRMOTask t
-                      WHERE t.IDManufacturingOrder = mo.IDManufacturingOrder AND t.ExecutionTime > 0)
+      AND (NOT EXISTS (SELECT 1 FROM dbo.CPRMOTask t
+                       WHERE t.IDManufacturingOrder = mo.IDManufacturingOrder AND t.ExecutionTime > 0)
+           OR faltan.sinTiempo IS NOT NULL)
     ORDER BY mo.Priority, pedido.fechaExigida, mo.CodManufacturingOrder`;
 
 /** «OF sin tiempos» sin las ya rematadas: bultos subidos y ninguna tarea

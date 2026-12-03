@@ -201,7 +201,8 @@ export const LISTAS_BELEN: readonly DefLista[] = [
     // solo las OF a las que no se les ha puesto tiempo en ninguna tarea.
     id: "sin-tiempos",
     label: "OF sin tiempos",
-    explica: "OF en marcha sin tiempo previsto en ninguna de sus operaciones.",
+    // Belén, 03/12/2026: también las que tienen alguna operación sin tiempo.
+    explica: "OF en marcha con alguna operación sin tiempo previsto (o ninguna con tiempo).",
     alcance: "Pedidos AR; con «Ver delegaciones», también SA y BE.",
     delegaciones: true,
     columnas: [
@@ -211,6 +212,7 @@ export const LISTAS_BELEN: readonly DefLista[] = [
       { clave: "cliente", titulo: "Cliente", largo: true },
       { clave: "articulo", titulo: "Artículo", largo: true },
       { clave: "operaciones", titulo: "Operac.", tipo: "numero" },
+      { clave: "sinTiempo", titulo: "Sin tiempo", largo: true },
       { clave: "situacion", titulo: "Situación", tipo: "estado" },
       { clave: "fechaSolicitada", titulo: "Solicitada", tipo: "fecha" },
     ],
