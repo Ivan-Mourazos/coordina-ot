@@ -1,8 +1,21 @@
 [
   {
     "id": "2026-12-03",
-    "hasta": "511e138",
+    "hasta": "cb47eed",
     "cambios": [
+      {
+        "tipo": "arreglado",
+        "titulo": "Dos personas ya no pueden coger el mismo pedido",
+        "apartado": "ot",
+        "detalle": "Si alguien se te adelanta, te dice quién lo tiene y tu reloj no arranca. Lo que cogen los compañeros se ve en un par de segundos.",
+        "tanda": 2
+      },
+      {
+        "tipo": "arreglado",
+        "titulo": "Dos personas ya no pueden coger el mismo pedido",
+        "apartado": "diseno",
+        "tanda": 2
+      },
       {
         "tipo": "mejor",
         "titulo": "El equipo se lee de un vistazo: un anillo con el trabajo de cada uno",
