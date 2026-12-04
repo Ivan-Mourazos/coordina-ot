@@ -1,4 +1,5 @@
 import type { CompraOF, MaterialAsignado } from "./types";
+import type { EstadoInstalacion } from "./instalacion";
 
 // ─── Vista de Belén Alamancos: contrato y lógica pura ────────────────────
 // Client-safe: ni mssql ni RPS. De dónde sale cada dato está en
@@ -157,6 +158,9 @@ export interface PedidoBelen {
   stock?: boolean;
   /** Pedido sin OF: las líneas de su hoja de almacén, como en Apryl. */
   almacen?: LineaAlmacen[];
+  /** Si está instalado, por su aviso de puesta en marcha (lib/instalacion.ts).
+   *  Sin él, el pedido no se instala en casa del cliente. */
+  instalacion?: EstadoInstalacion;
 }
 
 /** Una línea de hoja de almacén (pedido sin OF, `PedidoAlmacen` en RPS).

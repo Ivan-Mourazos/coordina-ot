@@ -24,6 +24,7 @@ import { DescontadoBelen } from "./DescontadoBelen";
 import { FilaOFBelen } from "./FilaOFBelen";
 import { HojaAlmacenBelen } from "./HojaAlmacenBelen";
 import { chip, FECHA } from "./estilos-belen";
+import type { TonoInstalacion } from "@/lib/instalacion";
 import { usePestanasOrdenables } from "./usePestanasOrdenables";
 import { ImprimirOF } from "./ImprimirOF";
 
@@ -117,18 +118,23 @@ const PUNTO: Record<Tono, string> = {
   neutro: "bg-[var(--hero-relleno-pulsado)]",
 };
 
+const TONO_INSTALACION: Record<TonoInstalacion, Tono> = { ok: "verde", aviso: "ambar", error: "rojo", neutro: "neutro" };
+
 function Cifra({
   etiqueta,
   valor,
   sub,
   tono = "neutro",
   onClick,
+  titulo,
 }: {
   etiqueta: string;
   valor: React.ReactNode;
   sub?: React.ReactNode;
   tono?: Tono;
   onClick?: () => void;
+  /** Al pasar el ratón: el texto entero cuando el valor va en corto. */
+  titulo?: string;
 }) {
   const cuerpo = (
     <>
@@ -156,7 +162,7 @@ function Cifra({
       {cuerpo}
     </button>
   ) : (
-    <div className={clase}>{cuerpo}</div>
+    <div className={clase} title={titulo}>{cuerpo}</div>
   );
 }
 
@@ -418,6 +424,18 @@ export function PedidoBelenView({
             }
             onClick={() => setSeccion("material")}
           />
+          {pedido.instalacion && (() => {
+            // Belén, 04/12/2026: si está instalado, por el aviso de puesta en
+            // marcha de los instaladores (lib/instalacion.ts).
+            const i = pedido.instalacion;
+            const varios = i.avisos > 1 ? ` · ${i.avisos} avisos` : "";
+            const sub = i.instalado
+              ? `El ${fechaCorta(i.instalado)} · ${i.aviso?.codigo}${varios}`
+              : i.aviso
+                ? `Aviso ${i.aviso.codigo} del ${fechaCorta(i.aviso.creado)}${varios}`
+                : "Sin aviso de puesta en marcha";
+            return <Cifra etiqueta="Instalación" valor={i.corto} tono={TONO_INSTALACION[i.tono]} sub={sub} titulo={i.estado === i.corto ? undefined : i.estado} />;
+          })()}
           {!stock && <Cifra
             etiqueta="Documentos"
             valor={docs.tipo === "listo" ? docs.datos.length : "…"}

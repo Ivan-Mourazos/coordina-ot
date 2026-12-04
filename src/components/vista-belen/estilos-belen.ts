@@ -27,8 +27,8 @@ export const chip = (tono: Tono) => `inline-flex items-center gap-1 whitespace-n
 export function tonoSituacion(situacion: string | null | undefined): Tono {
   const v = (situacion ?? "").trim().toUpperCase();
   // RECIBIDA y RETRASADA: el estado de una orden exterior («Pedidos con OE»);
-  // ENVIADO y ENTREGADO, los de transporte y nave.
-  if (esFinalizada(v) || v === "SI" || v === "RECIBIDA" || v === "ENVIADO" || v === "ENTREGADO") return "ok";
+  // ENVIADO y ENTREGADO, los de transporte y nave; INSTALADO, el de instalaciones.
+  if (esFinalizada(v) || v === "SI" || v === "RECIBIDA" || v === "ENVIADO" || v === "ENTREGADO" || v === "INSTALADO") return "ok";
   if (v === "DETENIDA" || v === "NO" || v === "RETRASADA") return "error";
   return v ? "aviso" : "neutro";
 }

@@ -41,6 +41,7 @@ export const GRUPO_DE: Record<IdHerramienta, IdGrupo> = {
   "con-oe": "pedidos",
   "transporte": "pedidos",
   "nave": "pedidos",
+  "instalaciones": "pedidos",
   "bultos-subidos": "bultos",
   "finalizadas-bultos": "bultos",
   "desfase": "bultos",

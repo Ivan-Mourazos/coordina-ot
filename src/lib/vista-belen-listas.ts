@@ -29,7 +29,8 @@ export type IdLista =
   | "incidencias"
   | "tiempos-abiertos"
   | "transporte"
-  | "nave";
+  | "nave"
+  | "instalaciones";
 
 /** Cómo se pinta el valor. `of` y `pedido` van en negrita y monoespaciado;
  *  `fecha` espera ISO (yyyy-mm-dd) y sale dd/mm/aa; `numero` alineado a la
@@ -448,6 +449,27 @@ export const LISTAS_BELEN: readonly DefLista[] = [
       { clave: "quien", titulo: "Apuntó" },
       { clave: "obs", titulo: "Observaciones", largo: true },
       { clave: "estado", titulo: "Estado", tipo: "estado" },
+    ],
+  },
+  {
+    // Belén, 04/12/2026: «ver desde Coordina si un trabajo está instalado».
+    // Lo dice el aviso de puesta en marcha de los instaladores, no la OF ni el
+    // albarán: ver lib/instalacion.ts.
+    id: "instalaciones",
+    label: "Instalaciones",
+    explica: "Pedidos con líneas a instalar: los que faltan por instalar y los instalados en los últimos 60 días. Instalado = el aviso de puesta en marcha está FINALIZADO; la fecha es la de su cierre. «Sin aviso»: queda algo por albaranar y no tiene aviso de puesta en marcha.",
+    amarillo: "En amarillo, las que se quedaron sin hacer o a medias (trabajo no hecho, avisa cliente, empezado sin terminar…).",
+    filtro: { clave: "estado", titulo: "Estado" },
+    columnas: [
+      { clave: "pedido", titulo: "Pedido", tipo: "pedido" },
+      { clave: "cliente", titulo: "Cliente", largo: true },
+      // La primera fecha es la del filtro «desde/hasta».
+      { clave: "instalado", titulo: "Instalado", tipo: "fecha" },
+      { clave: "estado", titulo: "Estado", tipo: "estado" },
+      { clave: "aviso", titulo: "Aviso" },
+      { clave: "avisoCreado", titulo: "Aviso del", tipo: "fecha" },
+      { clave: "solicitada", titulo: "Solicitada", tipo: "fecha" },
+      { clave: "albaran", titulo: "Albarán" },
     ],
   },
 ];

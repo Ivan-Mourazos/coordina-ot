@@ -55,6 +55,12 @@ const TRAZOS: Record<IdHerramienta, React.ReactNode> = {
       <path d="M8 20v-6.5h8V20M8 16.5h8" />
     </>
   ),
+  // Llave inglesa: el trabajo montado en casa del cliente
+  "instalaciones": (
+    <>
+      <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z" />
+    </>
+  ),
   // Flecha que sale de la caja: trabajo que se manda fuera (OE)
   "con-oe": (
     <>

@@ -28,6 +28,7 @@ const IDS = {
   "tiempos-abiertos": true,
   "transporte": true,
   "nave": true,
+  "instalaciones": true,
 } satisfies Record<IdLista, true>;
 
 // «fechas-comprometidas» se prueba aparte: lee la fecha del texto y descarta lo que no lo es.
@@ -118,8 +119,8 @@ describe("registro de listas de Belén", () => {
     const claves = lista.columnas.map((c) => c.clave);
     expect(new Set(claves).size).toBe(claves.length);
     // «Pedidos sin gestionar» son justo los que aún no tienen OF; transporte
-    // y nave van por pedido, no por OF.
-    if (!["sin-gestionar", "transporte", "nave"].includes(lista.id)) expect(claves).toContain("of");
+    // nave e instalaciones van por pedido, no por OF.
+    if (!["sin-gestionar", "transporte", "nave", "instalaciones"].includes(lista.id)) expect(claves).toContain("of");
     expect(claves).toContain("pedido");
     if (lista.filtro) expect(claves).toContain(lista.filtro.clave);
     expect(lista.label.trim()).not.toBe("");

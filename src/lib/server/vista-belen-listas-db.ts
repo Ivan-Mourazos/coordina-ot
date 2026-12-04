@@ -4,6 +4,7 @@ import { fechaDeTexto, unaFilaPorTarea } from "../vista-belen";
 import type { FilaLista, IdLista } from "../vista-belen-listas";
 import { ES_RPS, FEATURE_COMPROMETIDA, horaDeSegundos, iso, texto, TIPO_AVISO } from "./rps-belen-comun";
 import { nombreHistorial } from "../nombre-historial";
+import { listaInstalaciones } from "./instalacion-db";
 
 // ─── Vista de Belén: las consultas de las listas ─────────────────────────────
 // Solo lectura, contra RPS. Cada lista sale de una hoja de sus Excels (leídos
@@ -1366,6 +1367,7 @@ export const CONSULTAS: Record<IdLista, (pool: sql.ConnectionPool) => Promise<Fi
   "tiempos-abiertos": (pool) => tiemposAbiertos(pool),
   "transporte": (pool) => comprobacion(pool, SQL_TRANSPORTE),
   "nave": (pool) => comprobacion(pool, SQL_NAVE),
+  "instalaciones": (pool) => listaInstalaciones(pool),
 };
 
 /** Las listas cuestan de medio segundo a cuatro («bultos subidos, tareas
