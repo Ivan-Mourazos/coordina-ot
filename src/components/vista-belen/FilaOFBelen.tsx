@@ -27,7 +27,7 @@ import { AcentoBloque, type TipoBloque } from "../AcentoBloque";
 import { Desplegable } from "../Desplegable";
 import { chip, ESTADO_OPERACION, FECHA, tonoSituacion } from "./estilos-belen";
 import { SIGNIFICA } from "./significados";
-import { frasePorOF } from "@/lib/instalacion";
+import { frasePorOF, type EstadoInstalacion } from "@/lib/instalacion";
 import { ImprimirOF } from "./ImprimirOF";
 import { LlegadaCompra } from "./LlegadaCompra";
 import { FichajesDeTarea, TiemposPorPersona } from "./TiemposBelen";
@@ -117,6 +117,32 @@ function ChipAviso({ of, tipo }: { of: OFBelen; tipo: TipoAviso }) {
     <span title={`${tipo === "TP" ? SIGNIFICA.tp : SIGNIFICA.cot}\n\n${detalle}`} className={`${chip(r.pendiente ? "aviso" : "ok")} cursor-help`}>
       <b>{tipo}</b>
       {r.pendiente ? "pendiente de hacer" : `hecho el ${fechaCorta(r.fecha)}`}
+    </span>
+  );
+}
+
+/** Si la OF está instalada, con la misma pastilla que el TP/COT: «Instalada
+ *  el 01/12/26» o «Instalación · Avisa cliente». El aviso, en el título. */
+function ChipInstalacion({ of, instalacion }: { of: string; instalacion: EstadoInstalacion }) {
+  const titulo = [
+    SIGNIFICA.instalada,
+    "",
+    frasePorOF(of, instalacion),
+    ...(instalacion.aviso ? [`Aviso creado el ${fechaCorta(instalacion.aviso.creado)}`] : []),
+    // En la pastilla va en corto («No hecho»); aquí, el texto de RPS.
+    ...(instalacion.estado !== instalacion.corto ? [`En RPS: ${instalacion.estado}`] : []),
+  ].join("\n");
+  return (
+    <span title={titulo} className={`${chip(instalacion.tono)} cursor-help`}>
+      {instalacion.instalado ? (
+        <>
+          <b>Instalada</b>el {fechaCorta(instalacion.instalado)}
+        </>
+      ) : (
+        <>
+          <b>Instalación</b>· {instalacion.corto}
+        </>
+      )}
     </span>
   );
 }
@@ -580,6 +606,9 @@ export function FilaOFBelen({
             {/* Descripción de la OF, línea, unidades e imprimir */}
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
               <p className="min-w-0 flex-1 text-[14px] font-medium">{enFrase(of.descripcion)}</p>
+              {/* Belén (04/12/2026): arriba, junto a la fecha de la OF. Como
+                  el TP: una pastilla; el aviso, al pasar el ratón. */}
+              {of.instalacion && <ChipInstalacion of={of.of} instalacion={of.instalacion} />}
               {of.fechaOF && (
                 <span className="whitespace-nowrap text-[12px] text-text-muted" title="El día en que Producción creó la OF en RPS">
                   F. OF <b className="font-bold tabular-nums text-text">{fechaCorta(of.fechaOF)}</b>
@@ -626,17 +655,6 @@ export function FilaOFBelen({
                   <span className="text-text-muted">sin paquete todavía</span>
                 )}
               </span>
-              {of.instalacion && (
-                <span className="flex flex-wrap items-baseline gap-x-1.5">
-                  <Rotulo ayuda={SIGNIFICA.instalada}>Instalación</Rotulo>
-                  <span className={chip(of.instalacion.tono)}>{of.instalacion.instalado ? "Instalada el " + fechaCorta(of.instalacion.instalado) : of.instalacion.estado}</span>
-                  {of.instalacion.aviso && (
-                    <span className="text-text-muted">
-                      aviso <b className="font-semibold tabular-nums text-text">{of.instalacion.aviso.codigo}</b> del {fechaCorta(of.instalacion.aviso.creado)}
-                    </span>
-                  )}
-                </span>
-              )}
               {of.avisos.length > 0 && (
                 <span className="flex flex-wrap gap-1.5">
                   <ChipAviso of={of} tipo="TP" />
