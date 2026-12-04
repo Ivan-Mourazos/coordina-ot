@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PUERTAS_EN_PLANTEAMIENTOS, botonPlantear, botonPlantearHistorial, enlacePlantear, esLonaSystemDock, esPuertaDeLona, esSacoPortanova } from "../herramientas";
+import { PUERTAS_EN_PLANTEAMIENTOS, botonPlantear, botonPlantearHistorial, enlacePlantear, esLonaSystemDock, esPuertaDeLona, esCortinaDeLona, esSacoPortanova } from "../herramientas";
 
 describe("enlacePlantear", () => {
   it("abre Planteamientos TGM con el pedido, sin puntos", () => {
@@ -243,5 +243,28 @@ describe("saco de arena de Portanova (AR.26.05585)", () => {
   });
   it("una funda de otro cliente sigue sin botón", () => {
     expect(botonPlantear("AR.26.04351", [saco("pendiente", "FUNDA")], null, "ACCESUS GROUP S.L.")).toBeNull();
+  });
+});
+
+describe("lona cortina con y sin riel (AR.26.05863)", () => {
+  const cortina = (estado: string, codigoArticulo = "CORTINARS") => ({
+    familia: "LONA", estado, autorId: null, descripcion: "LONA CORTINA CON RIEL SUPERIOR", codigoArticulo,
+  });
+
+  it("con riel, de escenario y sin riel se plantean, de cualquier cliente", () => {
+    expect(esCortinaDeLona({ codigoArticulo: "CORTINARS" })).toBe(true);
+    expect(esCortinaDeLona({ codigoArticulo: " lcrsescenarios " })).toBe(true);
+    expect(esCortinaDeLona({ codigoArticulo: "LONACORTINASRIEL" })).toBe(true);
+  });
+  it("sin artículo u otro artículo, no", () => {
+    expect(esCortinaDeLona({})).toBe(false);
+    expect(esCortinaDeLona({ codigoArticulo: "LONASCPVC" })).toBe(false);
+  });
+  it("la ficha enseña Plantear y luego Revisar", () => {
+    expect(botonPlantear("AR.26.04351", [cortina("pendiente")], null, "2006 PORTANOVA, S.L.")).toEqual({ modo: "plantear", url: PEDIDO });
+    expect(botonPlantear("AR.26.04351", [cortina("por_revisar", "LONACORTINASRIEL")])?.modo).toBe("revisar");
+  });
+  it("una lona de otro artículo sigue sin botón", () => {
+    expect(botonPlantear("AR.26.04351", [cortina("pendiente", "LONASCPVC")])).toBeNull();
   });
 });

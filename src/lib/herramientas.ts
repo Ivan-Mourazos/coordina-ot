@@ -133,14 +133,26 @@ export const PUERTAS_EN_PLANTEAMIENTOS = true;
 
 /** ¿Planteamientos TGM sabe plantear esta OF? Toldo y remolque, siempre; una
  *  puerta de lona o una lona de System Dock, si el interruptor de arriba está
- *  encendido; y el saco de arena de Portanova, si se sabe el cliente. */
+ *  encendido; el saco de arena de Portanova, si se sabe el cliente; y la lona
+ *  cortina, con o sin riel. */
 export function ofPlanteable(
   of: { familia: string; descripcion?: string; codigoArticulo?: string },
   cliente?: string,
 ): boolean {
   if (FAMILIAS_PLANTEABLES.has(of.familia)) return true;
   if (esSacoPortanova(of, cliente)) return true;
+  if (esCortinaDeLona(of)) return true;
   return PUERTAS_EN_PLANTEAMIENTOS && (esPuertaDeLona(of) || esLonaSystemDock(of));
+}
+
+/** La lona cortina (Iván, 04/12/2026, pedido AR.26.05863). Planteamientos TGM
+ *  la plantea en Puertas → Cortinas y la reconoce por el artículo, de cualquier
+ *  cliente: CORTINARS y LCRSESCENARIOS con riel, LONACORTINASRIEL sin él
+ *  (src/puertas/cortinaRps.ts allí). Sin el artículo no se adivina. */
+const ARTICULOS_CORTINA: ReadonlySet<string> = new Set(["CORTINARS", "LCRSESCENARIOS", "LONACORTINASRIEL"]);
+
+export function esCortinaDeLona(of: { codigoArticulo?: string }): boolean {
+  return ARTICULOS_CORTINA.has((of.codigoArticulo ?? "").trim().toUpperCase());
 }
 
 /** El saco de arena confeccionado de 2006 PORTANOVA, S.L. (Iván, 17/11/2026:
