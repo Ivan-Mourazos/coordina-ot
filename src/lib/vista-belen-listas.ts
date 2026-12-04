@@ -457,14 +457,17 @@ export const LISTAS_BELEN: readonly DefLista[] = [
     // albarán: ver lib/instalacion.ts.
     id: "instalaciones",
     label: "Instalaciones",
-    explica: "Pedidos con líneas a instalar: los que faltan por instalar y los instalados en los últimos 60 días. Instalado = el aviso de puesta en marcha está FINALIZADO; la fecha es la de su cierre. «Sin aviso»: queda algo por albaranar y no tiene aviso de puesta en marcha.",
+    // Una fila por OF (Belén, 04/12/2026: un pedido puede tener una OF
+    // instalada y otra no). Con la OF, el buscador la encuentra.
+    explica: "OF que se instalan en casa del cliente: las que faltan por instalar y las instaladas en los últimos 60 días. Instalada = el aviso de puesta en marcha de su línea está FINALIZADO; la fecha es la de su cierre. «Sin aviso»: falta albaranar y la línea no tiene aviso de puesta en marcha.",
     amarillo: "En amarillo, las que se quedaron sin hacer o a medias (trabajo no hecho, avisa cliente, empezado sin terminar…).",
     filtro: { clave: "estado", titulo: "Estado" },
     columnas: [
       { clave: "pedido", titulo: "Pedido", tipo: "pedido" },
+      { clave: "of", titulo: "OF", tipo: "of" },
       { clave: "cliente", titulo: "Cliente", largo: true },
       // La primera fecha es la del filtro «desde/hasta».
-      { clave: "instalado", titulo: "Instalado", tipo: "fecha" },
+      { clave: "instalado", titulo: "Instalada", tipo: "fecha" },
       { clave: "estado", titulo: "Estado", tipo: "estado" },
       { clave: "aviso", titulo: "Aviso" },
       { clave: "avisoCreado", titulo: "Aviso del", tipo: "fecha" },

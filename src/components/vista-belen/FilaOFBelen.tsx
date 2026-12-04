@@ -27,6 +27,7 @@ import { AcentoBloque, type TipoBloque } from "../AcentoBloque";
 import { Desplegable } from "../Desplegable";
 import { chip, ESTADO_OPERACION, FECHA, tonoSituacion } from "./estilos-belen";
 import { SIGNIFICA } from "./significados";
+import { frasePorOF } from "@/lib/instalacion";
 import { ImprimirOF } from "./ImprimirOF";
 import { LlegadaCompra } from "./LlegadaCompra";
 import { FichajesDeTarea, TiemposPorPersona } from "./TiemposBelen";
@@ -529,8 +530,18 @@ export function FilaOFBelen({
         </span>
         <span className={CELDA}>{of.fechaSolicitada && <FechaCorta {...FECHA.solicitada} valor={of.fechaSolicitada} ayuda={SIGNIFICA.solicitada} />}</span>
         <span className={CELDA}>{of.fechaComprometida && <FechaCorta {...FECHA.comprometida} valor={of.fechaComprometida} ayuda={SIGNIFICA.comprometida} />}</span>
+        {/* Belén (04/12/2026): en el hueco de la instalación programada, si
+            ya está instalada; si no, la programada; sin fecha, cómo va. */}
         <span className={CELDA}>
-          {of.logistica?.fecha && <FechaCorta {...FECHA.logistica} valor={of.logistica.fecha} ayuda={of.logistica.responsable ? `${SIGNIFICA.logistica}\n\nResponsable: ${of.logistica.responsable}` : SIGNIFICA.logistica} extra={of.logistica.responsable} />}
+          {of.instalacion?.instalado ? (
+            <FechaCorta rotulo="Instalada" tinta="text-emerald-700 dark:text-emerald-300" valor={of.instalacion.instalado} ayuda={`${SIGNIFICA.instalada}\n\n${frasePorOF(of.of, of.instalacion)}`} />
+          ) : of.logistica?.fecha ? (
+            <FechaCorta {...FECHA.logistica} valor={of.logistica.fecha} ayuda={of.logistica.responsable ? `${SIGNIFICA.logistica}\n\nResponsable: ${of.logistica.responsable}` : SIGNIFICA.logistica} extra={of.logistica.responsable} />
+          ) : of.instalacion ? (
+            <span title={`${SIGNIFICA.instalada}\n\n${frasePorOF(of.of, of.instalacion)}`} className={`${chip(of.instalacion.tono)} max-w-full cursor-help`}>
+              <span className="min-w-0 truncate">{of.instalacion.corto}</span>
+            </span>
+          ) : null}
         </span>
         <span className={CELDA}>{of.fechaCompras && <FechaCorta {...FECHA.compras} valor={of.fechaCompras} ayuda={SIGNIFICA.compras} />}</span>
         {/* Belén (25/11/2026): con OF que se entregan distinto (una la llevan
@@ -615,6 +626,17 @@ export function FilaOFBelen({
                   <span className="text-text-muted">sin paquete todavía</span>
                 )}
               </span>
+              {of.instalacion && (
+                <span className="flex flex-wrap items-baseline gap-x-1.5">
+                  <Rotulo ayuda={SIGNIFICA.instalada}>Instalación</Rotulo>
+                  <span className={chip(of.instalacion.tono)}>{of.instalacion.instalado ? "Instalada el " + fechaCorta(of.instalacion.instalado) : of.instalacion.estado}</span>
+                  {of.instalacion.aviso && (
+                    <span className="text-text-muted">
+                      aviso <b className="font-semibold tabular-nums text-text">{of.instalacion.aviso.codigo}</b> del {fechaCorta(of.instalacion.aviso.creado)}
+                    </span>
+                  )}
+                </span>
+              )}
               {of.avisos.length > 0 && (
                 <span className="flex flex-wrap gap-1.5">
                   <ChipAviso of={of} tipo="TP" />

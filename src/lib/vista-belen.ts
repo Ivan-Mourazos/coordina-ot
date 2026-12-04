@@ -133,6 +133,9 @@ export interface OFBelen {
   compras: CompraPendiente[];
   /** La instalación programada: «Prev Logística» en su pantalla de antes. */
   logistica: { fecha: string | null; responsable: string | null } | null;
+  /** Si está instalada, por el aviso de puesta en marcha de su línea
+   *  (lib/instalacion.ts). Sin él, la OF no se instala en casa del cliente. */
+  instalacion?: EstadoInstalacion;
 }
 
 /** Alguien fichando AHORA en una tarea: el taller según OLANET
@@ -158,9 +161,6 @@ export interface PedidoBelen {
   stock?: boolean;
   /** Pedido sin OF: las líneas de su hoja de almacén, como en Apryl. */
   almacen?: LineaAlmacen[];
-  /** Si está instalado, por su aviso de puesta en marcha (lib/instalacion.ts).
-   *  Sin él, el pedido no se instala en casa del cliente. */
-  instalacion?: EstadoInstalacion;
 }
 
 /** Una línea de hoja de almacén (pedido sin OF, `PedidoAlmacen` en RPS).

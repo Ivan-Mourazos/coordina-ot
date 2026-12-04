@@ -19,6 +19,7 @@ export const SIGNIFICA = {
   compras: "Fecha de compras: cuándo llega lo último que falta de compras para esta OF.",
   paquete: "Quién hizo el bulto en OLANET y cuándo.",
   logistica: "La instalación programada: quién va y qué día (orden de instalación de RPS).",
+  instalada: "Si la OF está instalada: lo dice el aviso de puesta en marcha de su línea. Finalizado = instalada, el día en que se cerró.",
   tp: "Trabajo previo a pedido (visita a medir o a ver la obra). Pendiente = sin cerrar en RPS.",
   cot: "Consulta con Oficina Técnica. Pendiente = sin cerrar en RPS.",
   asignado: "Lo que Oficina Técnica apuntó en la OF al plantearla.",

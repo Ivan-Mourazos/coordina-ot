@@ -24,7 +24,7 @@ import { DescontadoBelen } from "./DescontadoBelen";
 import { FilaOFBelen } from "./FilaOFBelen";
 import { HojaAlmacenBelen } from "./HojaAlmacenBelen";
 import { chip, FECHA } from "./estilos-belen";
-import type { TonoInstalacion } from "@/lib/instalacion";
+import { resumenInstalacion, type TonoInstalacion } from "@/lib/instalacion";
 import { usePestanasOrdenables } from "./usePestanasOrdenables";
 import { ImprimirOF } from "./ImprimirOF";
 
@@ -286,6 +286,9 @@ export function PedidoBelenView({
     { id: "descontado", label: "Descontado", extra: descontado.tipo === "listo" && descontado.datos.length ? String(descontado.datos.length) : undefined },
   ];
   const SECCIONES = stock ? TODAS.filter((x) => x.id !== "documentos" && x.id !== "notas") : TODAS;
+  const instalacion = resumenInstalacion(
+    pedido.ofs.flatMap((o) => (o.instalacion ? [{ of: o.of, instalacion: o.instalacion }] : [])),
+  );
   // Clave aparte para stock: reordenar ahí no debe perder Documentos y Notas.
   const pestanas = usePestanasOrdenables(`coordina.belen.pestanas-${stock ? "stock" : "pedido"}:${miId ?? "local"}`, SECCIONES);
   const seccion: Seccion = eleccion ?? pestanas.items[0].id;
@@ -424,18 +427,11 @@ export function PedidoBelenView({
             }
             onClick={() => setSeccion("material")}
           />
-          {pedido.instalacion && (() => {
-            // Belén, 04/12/2026: si está instalado, por el aviso de puesta en
-            // marcha de los instaladores (lib/instalacion.ts).
-            const i = pedido.instalacion;
-            const varios = i.avisos > 1 ? ` · ${i.avisos} avisos` : "";
-            const sub = i.instalado
-              ? `El ${fechaCorta(i.instalado)} · ${i.aviso?.codigo}${varios}`
-              : i.aviso
-                ? `Aviso ${i.aviso.codigo} del ${fechaCorta(i.aviso.creado)}${varios}`
-                : "Sin aviso de puesta en marcha";
-            return <Cifra etiqueta="Instalación" valor={i.corto} tono={TONO_INSTALACION[i.tono]} sub={sub} titulo={i.estado === i.corto ? undefined : i.estado} />;
-          })()}
+          {instalacion && (
+            // Belén, 04/12/2026: lo de cada OF, resumido («1 de 2»); el
+            // detalle, en cada OF y al pasar el ratón (lib/instalacion.ts).
+            <Cifra etiqueta="Instalación" valor={instalacion.corto} tono={TONO_INSTALACION[instalacion.tono]} sub={instalacion.sub} titulo={instalacion.titulo} />
+          )}
           {!stock && <Cifra
             etiqueta="Documentos"
             valor={docs.tipo === "listo" ? docs.datos.length : "…"}

@@ -22,7 +22,7 @@ import { nombreHistorial } from "../nombre-historial";
 import { nombresHistorial } from "./nombres-historial";
 import { leerRelojesAbiertos } from "./fichaje-db";
 import { MAQUINA_POR_OPERARIO } from "./operarios";
-import { leerInstalacionPedido } from "./instalacion-db";
+import { instalacionPorOF, SQL_INSTALACION_OFS, type FilaInstalacionOF } from "./instalacion-db";
 import { ES_RPS, FEATURE_COMPROMETIDA, horaDeSegundos, iso, SEGUNDOS_FICHAJE, SEGUNDOS_MINIMOS, texto, TIPO_AVISO } from "./rps-belen-comun";
 
 // ─── Vista de Belén Alamancos: lectura de RPS ────────────────────────────
@@ -286,10 +286,17 @@ export async function leerPedidoBelen(codigo: string): Promise<PedidoBelen | nul
     // Las líneas con la casilla «Pedido almacén» no llevan OF: un pedido puede
     // mezclar las dos cosas (Iván, 16/11/2026).
     esCodigoOF(pedido) ? Promise.resolve([]) : hojaDeAlmacen(pool, pedido),
-    esCodigoOF(pedido) ? Promise.resolve(undefined) : instalacionDe(pool, pedido),
+    // Sin tumbar el pedido si falla: es un dato más de cada OF.
+    consulta<FilaInstalacionOF>(SQL_INSTALACION_OFS)
+      .then((r) => r.recordset)
+      .catch((e: Error) => {
+        console.error("[vista-belen] instalación no disponible:", e.message);
+        return [] as FilaInstalacionOF[];
+      }),
   ]);
 
   if (!ofs.recordset.length) return pedidoSinOF(pool, pedido);
+  const instalaciones = instalacionPorOF(instalacion);
   const unidades = tareas.recordset.some((t) => t.etiquetas)
     ? await unidadesIntermedias(ofs.recordset.map((f) => f.cod.trim()))
     : null;
@@ -394,6 +401,7 @@ export async function leerPedidoBelen(codigo: string): Promise<PedidoBelen | nul
           proveedor: texto(c.proveedor),
         })),
       logistica: log ? { fecha: iso(log.fecha), responsable: nombre(log.codEmpleado, log.responsable) } : null,
+      ...(instalaciones.has(f.cod.trim()) ? { instalacion: instalaciones.get(f.cod.trim()) } : {}),
     };
   });
 
@@ -404,18 +412,7 @@ export async function leerPedidoBelen(codigo: string): Promise<PedidoBelen | nul
     ofs: resultado,
     ...(almacen.length ? { almacen } : {}),
     ...(esCodigoOF(pedido) ? { stock: true } : {}),
-    ...(instalacion ? { instalacion } : {}),
   };
-}
-
-/** La instalación, sin tumbar el pedido si falla: es un recuadro más. */
-async function instalacionDe(pool: sql.ConnectionPool, pedido: string) {
-  try {
-    return await leerInstalacionPedido(pool, pedido);
-  } catch (e) {
-    console.error("[vista-belen] instalación no disponible:", (e as Error).message);
-    return undefined;
-  }
 }
 
 /** Para el buscador: la OF de stock con ese número, como si fuera un pedido
@@ -447,8 +444,7 @@ async function pedidoSinOF(pool: sql.ConnectionPool, pedido: string): Promise<Pe
     WHERE p.CodCompany = '001' AND p.CodOrder = @pedido`);
   const f = r.recordset[0];
   if (!f) return null;
-  const [almacen, instalacion] = await Promise.all([hojaDeAlmacen(pool, pedido), instalacionDe(pool, pedido)]);
-  return { codigo: pedido, cliente: texto(f.cliente), comentarioVenta: texto(f.comentario), ofs: [], almacen, ...(instalacion ? { instalacion } : {}) };
+  return { codigo: pedido, cliente: texto(f.cliente), comentarioVenta: texto(f.comentario), ofs: [], almacen: await hojaDeAlmacen(pool, pedido) };
 }
 
 // ─── Hoja de almacén ─────────────────────────────────────────────────────────
@@ -872,17 +868,14 @@ function pedidoDeEjemplo(codigo: string): PedidoBelen {
       logistica: { fecha: "2026-11-11", responsable: "VALIÑO ALAMANCOS, JOSE LUIS" },
     },
   ];
-  return {
-    codigo,
-    cliente: base.cliente,
-    ofs,
-    instalacion: {
-      estado: "Instalado",
-      corto: "Instalado",
-      tono: "ok",
-      instalado: "2026-11-20",
-      aviso: { codigo: "I135210", codEstado: "P9", descripcion: "FINALIZADA", creado: "2026-11-12", cerrado: "2026-11-20" },
-      avisos: 1,
-    },
+  // Una instalada y otra por instalar, como AR.26.05572 (Belén, 04/12/2026).
+  ofs[0].instalacion = {
+    estado: "Instalado", corto: "Instalado", tono: "ok", instalado: "2026-11-20", avisos: 1,
+    aviso: { codigo: "P068228", codEstado: "P9", descripcion: "FINALIZADA", creado: "2026-11-12", cerrado: "2026-11-20" },
   };
+  ofs[1].instalacion = {
+    estado: "Por instalar", corto: "Por instalar", tono: "aviso", instalado: null, avisos: 1,
+    aviso: { codigo: "P068367", codEstado: "P0", descripcion: "CREADO", creado: "2026-12-03", cerrado: null },
+  };
+  return { codigo, cliente: base.cliente, ofs };
 }
