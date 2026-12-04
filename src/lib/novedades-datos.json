@@ -1,5 +1,18 @@
 [
   {
+    "id": "2026-12-04",
+    "hasta": "37b8a6f",
+    "cambios": [
+      {
+        "tipo": "nuevo",
+        "titulo": "Ya puedes ver si un pedido está instalado",
+        "apartado": "produccion",
+        "detalle": "Sale en el pedido y en la lista «Instalaciones», con lo que falta por instalar y lo que se quedó a medias.",
+        "tanda": 1
+      }
+    ]
+  },
+  {
     "id": "2026-12-03",
     "hasta": "c753587",
     "cambios": [
