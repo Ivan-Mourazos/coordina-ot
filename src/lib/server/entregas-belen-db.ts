@@ -1,3 +1,4 @@
+import sql from "mssql";
 import type { PedidoEntregaBelen } from "../entregas-belen";
 import { PEDIDOS } from "../mock";
 import { getPool } from "./db";
@@ -26,23 +27,35 @@ import { ES_RPS, iso, texto, TIPO_AVISO } from "./rps-belen-comun";
 //
 // El punto de bultos, como en la ficha: unidades de la OF y las subidas.
 
-const SQL = `
+// Recoge en nave (Belén, 09/12/2026, AR.26.05874): el albarán se hace a veces
+// antes de acabar la OF y pone toda la cantidad, así que RPS da la línea por
+// entregada (PendingDelivery = 0) aunque siga en la nave. Ahí la entrega es la
+// salida de almacén («Salidas a Ventas», la del WF de entrega; David,
+// 03/12/2026), como en la lista «Pedidos recoge/instala en nave». Esas líneas
+// se buscan aparte y solo entran si no ha salido toda la cantidad.
+// Medido contra RPS el 09/12/2026: meterlo con un OR en la consulta de arriba
+// pasaba de 0,1 s a 33 s (los movimientos no tienen índice por línea); en tres
+// pasos, 0,2 s las candidatas (albarán de los últimos 90 días, como «Sin
+// recoger») y 0,3-1 s sus movimientos. Ese día eran 5 líneas y caía 1.
+const COLUMNAS = `
   SELECT ped.CodOrder AS codigo, mo.CodManufacturingOrder AS [of], cli.Description AS cliente,
          mo.Priority AS prioridad, lin.Quantity AS cantidad, art.CodArticle AS articulo,
          CAST(art.Description AS varchar(300)) AS articuloDescripcion,
          fe.DescripcionFormaEntregaPedido AS formaEntrega, lc.TextoRotulacion AS rotulacion,
          lin.ReceptionDemandDate AS fSol, mo.Quantity AS cantidadOF,
          (SELECT SUM(Quantity) FROM dbo.CPRImputationEntryProduct
-           WHERE CodCompany = '001' AND IDManufacturingOrder = mo.IDManufacturingOrder) AS subidas
-  FROM dbo.FACOrderLineSL lin
+           WHERE CodCompany = '001' AND IDManufacturingOrder = mo.IDManufacturingOrder) AS subidas`;
+
+const JOINS = `
   JOIN dbo.FACOrderSL ped ON ped.IDOrder = lin.IDOrder
   JOIN dbo.CPRManufacturingOrder mo ON mo.IDManufacturingOrder = lin.IDManufacturingOrder
   LEFT JOIN dbo.STKArticle art ON art.IDArticle = mo.IDArticle
   LEFT JOIN dbo.FACCustomer cli ON cli.IDCustomer = ped.IDCustomer
   LEFT JOIN dbo._FACOrderLineSL_Custom lc ON lc.IDOrderLine = lin.IDOrderLine
   LEFT JOIN dbo._FormaEntregaPedido fe ON fe.IDFormaEntregaPedido = lc.IDFormaEntrega
-  LEFT JOIN dbo.CPRManufacturingOrderSituation sit ON sit.IDManufacturingOrderSituation = mo.IDMOSituation
-  WHERE lin.CodCompany = '001' AND ped.CodCompany = '001' AND lin.PendingDelivery = 1
+  LEFT JOIN dbo.CPRManufacturingOrderSituation sit ON sit.IDManufacturingOrderSituation = mo.IDMOSituation`;
+
+const SIN_ACABAR = `
     AND ISNULL(sit.CodSituation, '') NOT IN ('6', '7')
     AND (ped.CodOrder LIKE 'AR.%' OR ped.CodOrder LIKE 'SA.%' OR ped.CodOrder LIKE 'BE.%')
     AND EXISTS (
@@ -55,6 +68,36 @@ const SQL = `
           SELECT 1 FROM dbo._CPRMOTask_Custom cu
           JOIN dbo.MANMaintenanceWarning w ON w.IDMaintenanceWarning = cu.IDMaintenanceWarning
           WHERE cu.IDMOTask = t.IDMOTask AND w.IDMaintenanceWarningType IN (${Object.keys(TIPO_AVISO).map((k) => `'${k}'`).join(", ")})))`;
+
+const SQL = `${COLUMNAS}
+  FROM dbo.FACOrderLineSL lin${JOINS}
+  WHERE lin.CodCompany = '001' AND ped.CodCompany = '001' AND lin.PendingDelivery = 1${SIN_ACABAR}`;
+
+/** Forma de entrega «RECOGE EN NAVE» (`_FormaEntregaPedido`). */
+const RECOGE_EN_NAVE = "001-04";
+
+// DeliveredQuantity > 0: albaranada. Las cumplimentadas (cerradas sin
+// albarán) tienen 0 y siguen fuera.
+const SQL_RECOGE_ALBARANADAS = `
+  WITH albaranadas AS (
+    SELECT DISTINCT dl.IDOrderLine
+    FROM dbo.FACDeliveryNoteSL d
+    JOIN dbo.FACDeliveryNoteLineSL dl ON dl.IDDeliveryNote = d.IDDeliveryNote
+    WHERE d.CodCompany = '001' AND d.DeliveryNoteDate >= DATEADD(day, -90, CONVERT(date, GETDATE())))
+  ${COLUMNAS}, lin.IDOrderLine AS idLinea
+  FROM albaranadas
+  JOIN dbo.FACOrderLineSL lin ON lin.IDOrderLine = albaranadas.IDOrderLine${JOINS}
+  WHERE lin.CodCompany = '001' AND ped.CodCompany = '001' AND lin.PendingDelivery = 0
+    AND lin.DeliveredQuantity > 0 AND lc.IDFormaEntrega = '${RECOGE_EN_NAVE}'${SIN_ACABAR}`;
+
+/** Lo que ha salido del almacén por cada línea (`@l0`, `@l1`…). */
+const sqlSalidas = (n: number) => `
+  SELECT m.[IDEntity] AS idLinea, SUM(m.Quantity) AS salida
+  FROM dbo.STKWarehouseMovement m
+  JOIN dbo.STKMovementType mt ON mt.IDMovementType = m.IDMovementType AND mt.CodMovementType = '4'
+  WHERE m.CodCompany = '001' AND m.MovementDate >= DATEADD(year, -1, CONVERT(date, GETDATE()))
+    AND m.[IDEntity] IN (${Array.from({ length: n }, (_, i) => `@l${i}`).join(", ")})
+  GROUP BY m.[IDEntity]`;
 
 interface FilaRps {
   codigo: string;
@@ -115,6 +158,19 @@ export async function leerEntregasBelen(): Promise<PedidoEntregaBelen[]> {
     );
   }
   const pool = await getPool();
-  const r = await pool.request().query<FilaRps>(SQL);
-  return r.recordset.map(aEntrega);
+  const [pendientes, recoge] = await Promise.all([
+    pool.request().query<FilaRps>(SQL),
+    pool.request().query<FilaRps & { idLinea: string }>(SQL_RECOGE_ALBARANADAS),
+  ]);
+  return [...pendientes.recordset, ...(await sinRecoger(pool, recoge.recordset))].map(aEntrega);
+}
+
+/** Las líneas de recoge en nave a las que aún les falta salir del almacén. */
+async function sinRecoger<T extends FilaRps & { idLinea: string }>(pool: sql.ConnectionPool, filas: T[]): Promise<T[]> {
+  if (!filas.length) return [];
+  const req = pool.request();
+  filas.forEach((f, i) => req.input(`l${i}`, sql.VarChar(40), f.idLinea));
+  const r = await req.query<{ idLinea: string; salida: number | null }>(sqlSalidas(filas.length));
+  const salida = new Map(r.recordset.map((m) => [m.idLinea, Number(m.salida) || 0]));
+  return filas.filter((f) => (salida.get(f.idLinea) ?? 0) < (Number(f.cantidad) || 0));
 }
