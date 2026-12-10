@@ -116,8 +116,8 @@ export function PanelCompanero({
       <div className="filas-alineadas">
       {porRevisar.length > 0 && (
         <section className="bloque-3d mb-2.5 rounded-xl p-2.5" style={{ background: fondoGrupo(ROL.revisar.relleno) }}>
-          <h3 className="mb-1 flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wide" style={{ color: "var(--fase-revision-texto)" }}>
-            <span className="size-1.5 rounded-full" style={{ background: ROL.revisar.color }} />
+          <h3 className="mb-1.5 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide" style={{ color: "var(--fase-revision-texto)" }}>
+            <span className="size-2 rounded-full" style={{ background: ROL.revisar.relleno }} />
             Por revisar · {porRevisar.length}
           </h3>
           <SoloLecturaProvider value={true}>
@@ -151,11 +151,11 @@ export function PanelCompanero({
         // largo caben todas, y el panel ya tiene su propio scroll.
         <div className="flex flex-col gap-2.5">
           {conItems.map((g) => (
-            // Caja tintada del color de la fase y cabecera en su tinta: las
+            // Caja de la fase (tintada en claro, carbón hundido en oscuro) y cabecera en su tinta: las
             // filas destacan sobre ella (ver `fondoGrupo`).
             <section key={g.id} className="bloque-3d rounded-xl p-2.5" style={{ background: fondoGrupo(g.relleno) }}>
-              <h3 className="mb-1 flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wide" style={{ color: g.tinta }}>
-                <span className="size-1.5 rounded-full" style={{ background: g.color }} />
+              <h3 className="mb-1.5 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide" style={{ color: g.tinta }}>
+                <span className="size-2 rounded-full" style={{ background: g.relleno }} />
                 {g.label} · {g.items.length}
               </h3>
               {/* Sin tope: el contenedor (PanelFlotante) ya hace scroll con

@@ -24,11 +24,14 @@ export const PRIORIDAD: Record<Prioridad, PrioridadMeta> = {
  *  11/11/2026: «en las filas de los paneles no sale y debería. Algo sin ser
  *  cargante»). Urgente, lleno: tiene que verse sin leer. Normal, que es casi
  *  todo, apagado para no llenar el panel de ámbar; poca, casi nada. El rojo es
- *  el mismo que ya llevaban las urgentes. Planteamientos usa los mismos tres. */
+ *  el mismo que ya llevaban las urgentes.
+ *  Desde el 10/12/2026, normal y poca van SIN raya (Iván, como ya en
+ *  Pendientes): la normal es casi todo, y una raya dorada en casi todas las
+ *  filas no decía nada. Así la urgente (y la parada, en ámbar, en PedidoLinea)
+ *  salta a la vista. */
 export function bordePrioridad(prioridad: Prioridad): string {
   if (prioridad === 3) return "var(--color-red-600)";
-  if (prioridad === 2) return `color-mix(in srgb, ${PRIORIDAD[2].color} 55%, transparent)`;
-  return `color-mix(in srgb, ${PRIORIDAD[1].color} 40%, transparent)`;
+  return "transparent";
 }
 
 // Clases Tailwind literales (deben aparecer como texto para que se compilen).

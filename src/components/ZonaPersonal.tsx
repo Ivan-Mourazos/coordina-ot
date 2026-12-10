@@ -150,8 +150,8 @@ export function ZonaPersonal({
               revisar no ocupa sitio. */}
           {revisiones.length > 0 && (
             <div className="min-w-[220px] flex-1 rounded-xl p-2" style={{ background: fondoGrupo(ROL.revisar.relleno) }}>
-              <h3 className="mb-1 flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wide" style={{ color: "var(--fase-revision-texto)" }}>
-                <span className="size-1.5 rounded-full" style={{ background: ROL.revisar.color }} />
+              <h3 className="mb-1.5 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide" style={{ color: "var(--fase-revision-texto)" }}>
+                <span className="size-2 rounded-full" style={{ background: ROL.revisar.relleno }} />
                 Te toca revisar · {revisiones.length}
               </h3>
               <div className="flex flex-col gap-1">
@@ -185,11 +185,11 @@ export function ZonaPersonal({
           {conItems.map((g) => {
             const { visibles, resto } = conTope(g.items, TOPE);
             return (
-              // Caja tintada del color de la fase, como en el panel de un
+              // Caja de la fase (tintada en claro, carbón hundido en oscuro), como en el panel de un
               // compañero: las filas destacan sobre ella (ver `fondoGrupo`).
               <div key={g.id} className="min-w-[220px] flex-1 rounded-xl p-2" style={{ background: fondoGrupo(g.relleno) }}>
-                <h3 className="mb-1 flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wide" style={{ color: g.tinta }}>
-                  <span className="size-1.5 rounded-full" style={{ background: g.color }} />
+                <h3 className="mb-1.5 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide" style={{ color: g.tinta }}>
+                  <span className="size-2 rounded-full" style={{ background: g.relleno }} />
                   {g.label} · {g.items.length}
                 </h3>
                 <div className="flex flex-col gap-1">

@@ -26,18 +26,17 @@ function pinta(prioridad: Prioridad) {
   );
 }
 
-test("el borde dice la prioridad: urgente lleno, normal y poca apagados", () => {
+test("el borde solo lo lleva la urgente: normal y poca, sin raya", () => {
   expect(bordePrioridad(3)).toBe("var(--color-red-600)");
-  expect(bordePrioridad(2)).toContain("#d39a1c");
-  expect(bordePrioridad(2)).toContain("color-mix");
-  expect(bordePrioridad(1)).toContain("#6b7280");
+  expect(bordePrioridad(2)).toBe("transparent");
+  expect(bordePrioridad(1)).toBe("transparent");
 });
 
 test("la fila del panel lleva el color de su prioridad en el borde, no el de la fase", () => {
   // React escribe el `style` en minúsculas y sin espacios tras los dos puntos.
   expect(pinta(3)).toContain("border-left-color:var(--color-red-600)");
-  expect(pinta(2)).toContain("#d39a1c");
-  expect(pinta(1)).toContain("#6b7280");
+  expect(pinta(2)).toContain("border-left-color:transparent");
+  expect(pinta(1)).toContain("border-left-color:transparent");
   expect(pinta(2)).not.toContain("#059669");
 });
 

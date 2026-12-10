@@ -107,23 +107,39 @@ html[data-estilo="hero"]:root :is(.glass-panel, .glass-panel-strong, .panel-soli
    importante es que las filas se vean»). Con la regla de arriba la fila y la
    caja eran el mismo --surface. En claro, blanca con un contorno fino sobre
    la caja gris de zona; en oscuro, un escalón más clara que la caja y con
-   contorno. Antes de los tintes de fichaje, que siguen mandando. */
+   contorno. Antes de los tintes de fichaje, que siguen mandando.
+   En oscuro el contorno va en --hero-relleno-pulsado: con --border (#34343a
+   sobre #303036) no se veía (comité del 10/12/2026). --fila va con la fila
+   para que la onda del fichaje (::after) pinte su mismo tono y no el de la
+   caja. 8 px de redondeo y no 14: con 14 la raya de prioridad salía como un
+   paréntesis alrededor del código. */
 html[data-estilo="hero"]:root .fila-sombra {
   box-shadow: 0 0 0 1px var(--border), 0 1px 2px rgba(0,0,0,.05);
 }
+/* Clase doble para ganar al `:is(…, .bloque-3d.fila-levantada, …)` de arriba. */
+html[data-estilo="hero"]:root .fila-sombra.fila-sombra {
+  border-radius: 8px;
+}
 html[data-estilo="hero"].dark:root .fila-sombra {
+  --fila: var(--hero-relleno);
   background-color: var(--hero-relleno);
-  box-shadow: 0 0 0 1px var(--border);
+  box-shadow: 0 0 0 1px var(--hero-relleno-pulsado);
+}
+/* Pedido parado del todo: un punto más apagado que las demás. La clase de
+   Tailwind que lo hacía en PedidoLinea la pisaban las reglas de arriba. */
+html[data-estilo="hero"]:root .fila-sombra.fila-parada {
+  background-color: color-mix(in srgb, var(--surface-2) 50%, var(--fila));
 }
 /* La raya de prioridad de las filas de los paneles (Iván, 11/11/2026: «en las
    filas de los paneles no sale y debería»). La regla de arriba quita los bordes
    y con ellos se iba también el borde izquierdo de color, que nunca se veía en
-   este estilo (ni el rojo de las urgentes). Va como sombra interior de 3 px. */
+   este estilo (ni el rojo de las urgentes). Va como sombra interior de 3 px.
+   Desde el 10/12/2026 solo la llevan la urgente y la parada (bordePrioridad). */
 html[data-estilo="hero"]:root .fila-sombra.con-prioridad {
   box-shadow: inset 3px 0 0 var(--borde-prioridad), 0 0 0 1px var(--border), 0 1px 2px rgba(0,0,0,.05);
 }
 html[data-estilo="hero"].dark:root .fila-sombra.con-prioridad {
-  box-shadow: inset 3px 0 0 var(--borde-prioridad), 0 0 0 1px var(--border);
+  box-shadow: inset 3px 0 0 var(--borde-prioridad), 0 0 0 1px var(--hero-relleno-pulsado);
 }
 /* Las filas de Pendientes (Iván, 30/11/2026, comité de legibilidad): se
    confundían con la página (#202024 sobre #161618). Como las de los paneles
@@ -662,10 +678,11 @@ html[data-estilo="hero"]:root .metricas-cifra {
 }
 
 /* Cuánto color de la fase lleva la caja de cada grupo (fondoGrupo en fases-tablero.ts). En claro, el 9 % sobre gris ya
-   se ve; en oscuro, sobre el carbón, apenas (Iván, 27/10/2026: «los colores de detrás se ven muy poco en modo oscuro»).
-   Las filas (--hero-relleno) siguen más claras que la caja. */
+   se ve. En oscuro se subió al 20 % (Iván, 27/10/2026: «los colores de detrás se ven muy poco en modo oscuro»), pero
+   con los rellenos de fase, que son claros, la caja quedaba tan clara como las filas (#303036) y se fundían (comité
+   del 10/12/2026). Ahora la caja va hundida, más oscura que el panel, y la fase la dice el punto de la cabecera. */
 html[data-estilo="hero"]:root { --tinte-grupo: 9%; }
-html[data-estilo="hero"].dark:root { --tinte-grupo: 20%; }
+html[data-estilo="hero"].dark:root { --tinte-grupo: 0%; }
 
 /* Tarjetas de Rectificados: blanco o carbón de superficie, con sus piezas grises encima y visibles en los dos temas. */
 html[data-estilo="hero"]:root .tarjeta-rectificado {
