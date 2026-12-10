@@ -2016,6 +2016,16 @@ function OFRow({
             />
           )}
 
+          {/* LA NOTA QUE ALGUIEN DEJÓ EN LA OF DENTRO DE RPS (10/12/2026). Antes
+              se pintaba como «Qué corregir», en rojo, sin que nadie hubiera
+              revisado nada. Es contexto: en gris y sin casillas. */}
+          {of.notasRps && (
+            <p className="mt-1.5 whitespace-pre-line rounded-md bg-surface-2 px-2.5 py-1.5 text-[12px] leading-snug text-text">
+              <span className="mr-1.5 text-[10px] font-semibold uppercase tracking-wide text-text-muted">Nota en RPS</span>
+              {of.notasRps}
+            </p>
+          )}
+
           {/* QUÉ SE VENDIÓ, con medidas y acabados. La línea de arriba es el nombre
               de catálogo ("TOLDO VERTICAL ELECTRA") y no dice de qué tamaño es ni
               cómo va rematado; esto sí, y es lo que hay que leer para plantearlo.

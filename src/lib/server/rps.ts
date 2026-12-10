@@ -776,7 +776,7 @@ function aOF(fila: FilaVista, datos: DatosOF): OF {
     // también las horas que había echado otro.
     imputaciones: datos.imputaciones.length ? datos.imputaciones : undefined,
     tiempoRevisionMin: 0,
-    observacion: (fila.NotasOF ?? "").trim() || undefined,
+    notasRps: (fila.NotasOF ?? "").trim() || undefined,
   };
 }
 

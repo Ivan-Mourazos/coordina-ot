@@ -124,7 +124,11 @@ export function aplicarOverlay(tablero: Tablero, overlay: Overlay): Tablero {
           autorId: o.autorId,
           revisorId: o.revisorId,
           estado: o.estado,
-          observacion: o.observacion ?? undefined,
+          // La nota de RPS se colaba en `observacion` y el primer cambio la
+          // guardaba aquí (el snapshot manda la OF entera). Si lo guardado es
+          // la nota de RPS tal cual, no es una devolución: se descarta.
+          observacion:
+            o.observacion && o.observacion.trim() !== of.notasRps ? o.observacion : undefined,
           revisada: o.revisada ?? false,
           cerradaRps: o.cerradaRps ?? undefined,
           devolucion: overlay.devoluciones?.get(of.id),

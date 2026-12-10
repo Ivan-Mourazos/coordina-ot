@@ -363,6 +363,12 @@ export interface OF {
   revisorId: string | null;
   estado: EstadoOF;
   observacion?: string; // motivo si fue devuelta
+  /** Las notas que alguien escribió en la OF dentro de RPS. Solo para leer.
+   *  NO van en `observacion`: ahí cualquier texto en una OF pendiente se pinta
+   *  como «Qué corregir», y una nota de RPS no es una devolución (AR.26.05851,
+   *  10/12/2026: «OF creada de manera provisional…» salía como corrección sin
+   *  que nadie la hubiera revisado). */
+  notasRps?: string;
   /** Quién la devolvió, cuándo, en qué vuelta va y lo marcado como corregido.
    *  Solo mientras hay corrección que enseñar (ver `correccionDe`). */
   devolucion?: InfoDevolucion;

@@ -254,3 +254,23 @@ describe("resto de «plantear en taller»", () => {
     expect(p.reabiertoPor).toEqual(["0231998:5"]);
   });
 });
+
+it("la nota de RPS guardada por error en el overlay no se pinta como «Qué corregir»", () => {
+  const nota = "10/12 OF CREADA DE MANERA PROVISIONAL\nNO SE LE PASÓ A NADIE";
+  const t = { operarios: [], pedidos: [pedido("P1", [of("A", { notasRps: nota }), of("B", { notasRps: nota })])] };
+  const fila = (ofId: string, observacion: string) =>
+    ({ ofId, autorId: "ivan", revisorId: null, estado: "en_curso", observacion, actualizadoAt: "2026-12-10T08:00:00.000Z" }) as const;
+  const overlay: Overlay = {
+    ...vacio,
+    ofs: new Map([
+      // El snapshot copió la nota de RPS al coger la OF: no es devolución.
+      ["A", fila("A", nota)],
+      // Una devolución de verdad se conserva.
+      ["B", fila("B", "[1] Falta la cota del ollao")],
+    ]),
+  };
+  const [a, b] = aplicarOverlay(t, overlay).pedidos[0].ofs;
+  expect(a.observacion).toBeUndefined();
+  expect(a.notasRps).toBe(nota);
+  expect(b.observacion).toBe("[1] Falta la cota del ollao");
+});
