@@ -1,5 +1,24 @@
 [
   {
+    "id": "2026-12-10",
+    "hasta": "37520a7",
+    "cambios": [
+      {
+        "tipo": "nuevo",
+        "titulo": "Las lonas cortina, con y sin riel, ya se plantean desde la ficha del pedido",
+        "apartado": "ot",
+        "tanda": 1
+      },
+      {
+        "tipo": "arreglado",
+        "titulo": "Algunas OF salían con «Qué corregir» sin que nadie las hubiera revisado",
+        "apartado": "ot",
+        "detalle": "Era la nota que se escribe en la OF dentro de RPS. Ahora sale aparte, en gris, como «Nota en RPS».",
+        "tanda": 1
+      }
+    ]
+  },
+  {
     "id": "2026-12-04",
     "hasta": "37b8a6f",
     "cambios": [
