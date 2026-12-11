@@ -10,15 +10,33 @@ import {
 } from "@/lib/solicitudes";
 import type { SeccionId } from "@/lib/secciones";
 import { VisorDocumento, type DocumentoAbrible } from "./VisorDocumento";
+import { FilaDesplegable } from "./FilaDesplegable";
+import { useAcordeon } from "./Acordeon";
+import { BloqueLista } from "./BloqueLista";
+import { CargandoFilas } from "./Cargando";
+import { Select } from "./Select";
 
 // ─── Solicitudes de comerciales ──────────────────────────────────────────────
-// Una tarjeta por solicitud, aunque en RPS sean varias tareas seguidas (ver
+// Una fila por solicitud, aunque en RPS sean varias tareas seguidas (ver
 // lib/solicitudes.ts). Solo lectura: se coge en RPS y aquí se ve al refrescar.
+//
+// Fila de una línea que se despliega, como Pendientes e Historial (comité,
+// 11/12/2026): eran tarjetas con todo abierto y en pantalla cabían una o dos.
+// La fila enseña el COMENTARIO del comercial y no la «descripción de la
+// oportunidad»: en RPS esa descripción es genérica («TOLDOS», «PTO VARIOS») y lo
+// que distingue un trabajo de otro va en el comentario. Sin columna de estado:
+// la pestaña elegida ya lo dice, y el color queda para el aviso sin leer.
 
 const REFRESCO_MS = 60_000;
 /** Las que se pintan de golpe: el histórico son cientos, y el resto llega con «Ver más». */
 const POR_TANDA = 50;
 const APARTADOS = Object.entries(ESTADOS_SOLICITUD) as [EstadoSolicitud, string][];
+
+/** Las mismas columnas en la cabecera y en cada fila, literal para Tailwind:
+ *  chevron, referencia, qué pide, tipo, comercial, técnico y fecha. */
+const COLUMNAS =
+  "grid grid-cols-[28px_112px_minmax(0,1fr)_minmax(120px,13rem)_112px_minmax(120px,10rem)_64px] items-center gap-x-3";
+
 /** Los adjuntos de una solicitud, en la forma que entiende el visor de la web. */
 function documentosDe(s: Solicitud): DocumentoAbrible[] {
   const delComercial = s.adjuntos.map((a) => ({
@@ -41,11 +59,15 @@ function documentosDe(s: Solicitud): DocumentoAbrible[] {
 
 const fmt = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(2, 4)}`;
 
-const TONO: Record<EstadoSolicitud, string> = {
-  sin_coger: "bg-brand-400/20 text-text",
-  cogida: "bg-sky-500/15 text-sky-800 dark:text-sky-300",
-  terminada: "bg-teal-500/15 text-teal-800 dark:text-teal-300",
-};
+/** El tipo llega en mayúsculas de RPS y en una columna estrecha grita más que
+ *  lo que se pide: solo la primera letra en mayúscula. */
+function comoFrase(texto: string): string {
+  const bajo = texto.toLocaleLowerCase("es-ES");
+  return bajo.charAt(0).toLocaleUpperCase("es-ES") + bajo.slice(1);
+}
+
+/** El comentario en una línea: sus saltos pasan a separadores. */
+const enUnaLinea = (texto: string) => texto.replace(/\s*\n+\s*/g, " · ").trim();
 
 function etiquetaEstado(s: { estado: EstadoSolicitud; tecnico: string | null }): string {
   if (s.estado === "sin_coger") return "Sin coger";
@@ -53,55 +75,48 @@ function etiquetaEstado(s: { estado: EstadoSolicitud; tecnico: string | null }):
   return s.tecnico ? `Hecha por ${s.tecnico}` : "Terminada";
 }
 
-function Tarjeta({ s }: { s: Solicitud }) {
-  // El visor va dentro de la tarjeta: sus flechas pasean por sus adjuntos.
-  const [enVisor, setEnVisor] = useState<number | null>(null);
-  const documentos = documentosDe(s);
+/** Un bloque de texto del detalle: rótulo y párrafo a menos de 80 letras. */
+function Texto({ rotulo, children }: { rotulo: string; children: string }) {
   return (
-    <li id={`solicitud-${s.id}`} className="tarjeta-rectificado scroll-mt-20 p-5">
-      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
-        <div className="min-w-0">
-          <h3 className="text-base font-semibold text-text">{s.descripcion || s.tipo}</h3>
-          <p className="mt-0.5 text-xs text-text-muted">
-            {s.tipo} · {s.comercial} · {fmt(s.fecha)}
-          </p>
-        </div>
-        <span className={`shrink-0 rounded-full px-3 py-1 text-xs font-semibold ${TONO[s.estado]}`}>{etiquetaEstado(s)}</span>
-      </div>
+    <div className="min-w-0 border-l-[3px] border-border pl-3">
+      <p className="text-[11px] font-semibold text-text-muted">{rotulo}</p>
+      <p className="mt-0.5 max-w-[75ch] whitespace-pre-line break-words text-sm text-text">{children}</p>
+    </div>
+  );
+}
 
-      {(s.oportunidad || s.presupuesto) && (
-        <p className="mt-2 text-xs tabular-nums text-text-muted">
-          {s.oportunidad && <>Oportunidad {s.oportunidad}</>}
-          {s.oportunidad && s.presupuesto && " · "}
-          {s.presupuesto && <>Presupuesto {s.presupuesto}</>}
-        </p>
-      )}
+function Detalle({ s, onAbrir }: { s: Solicitud; onAbrir: (documentos: DocumentoAbrible[], indice: number) => void }) {
+  const documentos = documentosDe(s);
+  const datos = [
+    s.descripcion && `Oportunidad: ${s.descripcion}`,
+    s.oportunidad && `Nº ${s.oportunidad}`,
+    s.presupuesto && `Presupuesto ${s.presupuesto}`,
+    s.actividad && `Actividad ${s.actividad}`,
+    `Pedida el ${fmt(s.fecha)}`,
+    s.fechaRealizacion && `hecha el ${fmt(s.fechaRealizacion)}`,
+  ].filter(Boolean);
+  return (
+    <div className="space-y-3 py-1">
+      <p className="text-xs tabular-nums text-text-muted">{datos.join(" · ")}</p>
 
-      {s.comentario && (
-        <div className="mt-3 rounded-2xl bg-brand-400/15 px-4 py-3">
-          <p className="text-[11px] font-semibold text-text-muted">Qué pide</p>
-          <p className="mt-0.5 whitespace-pre-line text-sm text-text">{s.comentario}</p>
-        </div>
-      )}
-
-      {s.respuesta && (
-        <div className="mt-2 rounded-2xl bg-[var(--hero-relleno)] px-4 py-3">
-          <p className="text-[11px] font-semibold text-text-muted">
-            Respuesta del técnico{s.fechaRealizacion && <> · {fmt(s.fechaRealizacion)}</>}
-          </p>
-          <p className="mt-0.5 whitespace-pre-line text-sm text-text">{s.respuesta}</p>
+      {(s.comentario || s.respuesta) && (
+        <div className="grid gap-3 lg:grid-cols-2">
+          {s.comentario && <Texto rotulo={`Qué pide ${s.comercial}`}>{s.comentario}</Texto>}
+          {s.respuesta && <Texto rotulo={s.tecnico ? `Respuesta de ${s.tecnico}` : "Respuesta del técnico"}>{s.respuesta}</Texto>}
         </div>
       )}
 
-      {s.avisoPendiente && <p className="mt-2 text-xs text-text-muted">El comercial aún no ha leído el aviso.</p>}
+      {s.avisoPendiente && (
+        <p className="text-xs font-semibold text-amber-700 dark:text-amber-300">El comercial aún no ha leído el aviso.</p>
+      )}
 
       {documentos.length > 0 && (
-        <div className="mt-3 flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-2">
           {documentos.map((d, i) => (
             <button
               key={d.url}
               type="button"
-              onClick={() => setEnVisor(i)}
+              onClick={() => onAbrir(documentos, i)}
               title={`${d.clase}: ${d.archivo}`}
               className={`max-w-full truncate px-3.5 py-1.5 text-xs font-semibold ${
                 d.clase === "Resultado del técnico" ? "boton-3d bg-teal-600 text-white hover:bg-teal-700" : "chip-3d text-text"
@@ -114,21 +129,21 @@ function Tarjeta({ s }: { s: Solicitud }) {
       )}
 
       {s.relacionadas.length > 0 && (
-        <div className="mt-3">
+        <div>
           <p className="text-[11px] font-semibold text-text-muted">Misma oportunidad</p>
-          <ul className="mt-1 flex flex-col gap-1">
+          <ul className="mt-1 flex flex-col gap-0.5">
             {s.relacionadas.map((r) => (
               <li key={r.id} className="text-xs text-text">
-                {fmt(r.fecha)} · {r.tipo} · {etiquetaEstado(r)}
+                <span className="tabular-nums text-text-muted">{fmt(r.fecha)}</span> · {comoFrase(r.tipo)} · {etiquetaEstado(r)}
               </li>
             ))}
           </ul>
         </div>
       )}
 
-      <details className="mt-3 text-xs">
+      <details className="text-xs">
         <summary className="cursor-pointer font-semibold text-text-muted">Pasos en RPS</summary>
-        <ol className="mt-2 flex flex-col gap-1">
+        <ol className="mt-1.5 flex flex-col gap-0.5">
           {s.pasos.map((p, i) => (
             <li key={i} className="text-text">
               <span className="tabular-nums text-text-muted">{fmt(p.fecha)}</span> · {p.texto}
@@ -138,11 +153,56 @@ function Tarjeta({ s }: { s: Solicitud }) {
           ))}
         </ol>
       </details>
+    </div>
+  );
+}
 
-      {enVisor !== null && (
-        <VisorDocumento documentos={documentos} indice={enVisor} onIr={setEnVisor} onCerrar={() => setEnVisor(null)} />
-      )}
-    </li>
+function Fila({
+  s,
+  abierta,
+  onAlternar,
+  onAbrir,
+}: {
+  s: Solicitud;
+  abierta: boolean;
+  onAlternar: () => void;
+  onAbrir: (documentos: DocumentoAbrible[], indice: number) => void;
+}) {
+  const pide = enUnaLinea(s.comentario) || s.descripcion || comoFrase(s.tipo);
+  return (
+    <FilaDesplegable
+      columnas={COLUMNAS}
+      abierta={abierta}
+      onAlternar={onAlternar}
+      etiqueta={`la solicitud de ${s.comercial}: ${pide.slice(0, 60)}`}
+      idDetalle={`solicitud-${s.id}`}
+      tarjeta
+      realce
+      celdas={
+        <>
+          <span className="pointer-events-none truncate text-xs tabular-nums">
+            {s.presupuesto ? (
+              <span className="font-semibold text-text">{s.presupuesto}</span>
+            ) : s.oportunidad ? (
+              <span className="text-text-muted">Op. {s.oportunidad}</span>
+            ) : (
+              <span className="text-text-muted">—</span>
+            )}
+          </span>
+          <span className="pointer-events-none min-w-0 truncate text-[13px] font-medium text-text">{pide}</span>
+          <span className="pointer-events-none min-w-0 truncate text-xs text-text-muted">{comoFrase(s.tipo)}</span>
+          <span className="pointer-events-none min-w-0 truncate text-xs text-text">{s.comercial}</span>
+          <span className="pointer-events-none flex min-w-0 items-baseline gap-1.5 text-xs">
+            <span className={`min-w-0 truncate ${s.tecnico ? "text-text" : "text-text-muted"}`}>{s.tecnico ?? "—"}</span>
+            {s.avisoPendiente && (
+              <span className="shrink-0 text-[11px] font-semibold text-amber-700 dark:text-amber-300">Sin leer</span>
+            )}
+          </span>
+          <span className="pointer-events-none text-right text-xs tabular-nums text-text-muted">{fmt(s.fecha)}</span>
+        </>
+      }
+      detalle={<Detalle s={s} onAbrir={onAbrir} />}
+    />
   );
 }
 
@@ -158,8 +218,13 @@ export function SolicitudesView({
   const [error, setError] = useState<string | null>(null);
   const [apartado, setApartado] = useState<EstadoSolicitud>("sin_coger");
   const [busqueda, setBusqueda] = useState("");
-  const [tecnico, setTecnico] = useState("");
+  const [tecnico, setTecnico] = useState<string | null>(null);
   const [cuantas, setCuantas] = useState(POR_TANDA);
+  // Una abierta a la vez, por id: el refresco de cada minuto no la cierra.
+  const { abierto, alternar } = useAcordeon();
+  // El visor vive aquí y con su propia copia de los documentos: si viviera en
+  // la fila, el refresco o plegarla lo cerraría a mitad de lectura.
+  const [visor, setVisor] = useState<{ documentos: DocumentoAbrible[]; indice: number } | null>(null);
 
   useEffect(() => {
     let vivo = true;
@@ -202,14 +267,12 @@ export function SolicitudesView({
   const filtrando = Boolean(busqueda.trim() || tecnico);
 
   return (
-    <section className="mx-auto max-w-4xl">
-      <header className="mb-5 flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
-        <div className="min-w-0">
-          <h1 className="text-2xl font-semibold text-text">Solicitudes</h1>
-          <p className="mt-0.5 text-sm text-text-muted">
-            Lo que piden los comerciales por workflow. Para coger una, hazlo en RPS: aquí se actualiza sola.
-          </p>
-        </div>
+    <section className="w-full space-y-3">
+      {/* Una barra como la de las demás pestañas. El título queda para los
+          lectores de pantalla; «solo lectura» sigue a la vista porque informa:
+          aquí no se coge ni se contesta. */}
+      <header className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <h1 className="sr-only">Solicitudes de los comerciales</h1>
         <div className="tira-3d glass-chip inline-flex rounded-lg p-1" role="group" aria-label="Qué solicitudes ver">
           {APARTADOS.map(([id, texto]) => (
             <button
@@ -227,60 +290,102 @@ export function SolicitudesView({
             </button>
           ))}
         </div>
-      </header>
-      <div className="mb-4 flex flex-wrap items-center gap-2">
-        <label className="min-w-56 flex-1">
+        <label className="relative min-w-56 flex-1 sm:max-w-md">
           <span className="sr-only">Buscar solicitudes</span>
+          <svg
+            viewBox="0 0 24 24"
+            className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-text-muted"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            aria-hidden="true"
+          >
+            <circle cx="11" cy="11" r="7" />
+            <path d="m20 20-3.5-3.5" strokeLinecap="round" />
+          </svg>
           <input
-            type="search"
+            autoComplete="off"
             value={busqueda}
             onChange={(e) => {
               setBusqueda(e.target.value);
               setCuantas(POR_TANDA);
             }}
-            placeholder="Buscar por cliente, obra, presupuesto, comercial…"
-            className="campo-hundido w-full rounded-lg px-3 py-2 text-sm text-text outline-none placeholder:text-text-muted"
+            placeholder="Cliente, obra, presupuesto, comercial…"
+            className="campo-hundido w-full rounded-lg py-1.5 pl-8 pr-7 text-xs text-text outline-none placeholder:text-text-muted"
           />
+          {busqueda && (
+            <button
+              type="button"
+              aria-label="Vaciar la búsqueda de solicitudes"
+              onClick={() => setBusqueda("")}
+              className="absolute right-1.5 top-1/2 grid size-5 -translate-y-1/2 place-items-center rounded text-text-muted hover:bg-[var(--glass-highlight)] hover:text-text"
+            >
+              ✕
+            </button>
+          )}
         </label>
-        <label>
-          <span className="sr-only">Técnico</span>
-          <select
+        <div className="flex items-center gap-2">
+          <span id="solicitudes-rotulo-tecnico" className="shrink-0 text-[10px] font-semibold uppercase tracking-wide text-text-muted">
+            Técnico
+          </span>
+          <Select
+            ariaLabelledBy="solicitudes-rotulo-tecnico"
             value={tecnico}
-            onChange={(e) => {
-              setTecnico(e.target.value);
+            onChange={(v) => {
+              setTecnico(v);
               setCuantas(POR_TANDA);
             }}
-            className="rounded-lg px-3 py-2 text-sm text-text"
-          >
-            <option value="">Todos los técnicos</option>
-            {tecnicos.map((t) => (
-              <option key={t} value={t}>
-                {t}
-              </option>
-            ))}
-          </select>
-        </label>
-      </div>
-      {error && <p role="alert" className="mb-4 rounded-2xl bg-red-500/10 px-4 py-3 text-sm text-text">{error}</p>}
-      {!filas && !error && (
-        <div aria-label="Cargando" className="flex flex-col gap-3">
-          {[0, 1].map((i) => (
-            <div key={i} className="tarjeta-rectificado h-44 animate-pulse motion-reduce:animate-none" />
-          ))}
+            placeholder="Todos"
+            etiquetaVaciar="Todos los técnicos"
+            acentuarActivo
+            options={[...new Set([...tecnicos, ...(tecnico ? [tecnico] : [])])].map((t) => ({ value: t, label: t }))}
+          />
         </div>
-      )}
+        <span className="ml-auto hidden text-[11px] text-text-muted sm:inline">Solo lectura · se coge y se contesta en RPS</span>
+      </header>
+      {error && <p role="alert" className="rounded-2xl bg-red-500/10 px-4 py-3 text-sm text-text">{error}</p>}
+      {!filas && !error && <CargandoFilas etiqueta="Cargando las solicitudes" filas={6} />}
       {filas && visibles.length === 0 && (
-        <div className="tarjeta-rectificado grid min-h-56 place-items-center px-6 text-center">
+        <div className="tarjeta-rectificado grid min-h-40 place-items-center px-6 text-center">
           <p className="text-sm font-semibold text-text">{filtrando ? "Ninguna encaja con la búsqueda" : "No hay solicitudes aquí"}</p>
         </div>
       )}
-      {visibles.length > 0 && <ul className="flex flex-col gap-3">{visibles.map((s) => <Tarjeta key={s.id} s={s} />)}</ul>}
+      {visibles.length > 0 && (
+        <BloqueLista
+          columnas={COLUMNAS}
+          sinCaja
+          cabecera={
+            <>
+              <span /><span>Referencia</span><span>Qué pide</span><span>Tipo</span><span>Comercial</span><span>Técnico</span>
+              <span className="text-right">Fecha</span>
+            </>
+          }
+        >
+          {visibles.map((s) => (
+            <Fila
+              key={s.id}
+              s={s}
+              abierta={abierto === s.id}
+              onAlternar={() => alternar(s.id)}
+              onAbrir={(documentos, indice) => setVisor({ documentos, indice })}
+            />
+          ))}
+        </BloqueLista>
+      )}
       {delApartado.length > visibles.length && (
-        <div className="mt-4 flex justify-center">
+        <div className="flex justify-center">
           <button type="button" onClick={() => setCuantas((n) => n + POR_TANDA)} className="chip-3d px-4 py-2 text-xs font-semibold text-text">
             Ver más ({delApartado.length - visibles.length} más)
           </button>
         </div>
+      )}
+      {visor && (
+        <VisorDocumento
+          documentos={visor.documentos}
+          indice={visor.indice}
+          onIr={(indice) => setVisor((v) => (v ? { ...v, indice } : v))}
+          onCerrar={() => setVisor(null)}
+        />
       )}
     </section>
   );
