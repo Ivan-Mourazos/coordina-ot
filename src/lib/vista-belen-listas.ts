@@ -331,7 +331,9 @@ export const LISTAS_BELEN: readonly DefLista[] = [
       { clave: "fechaSolicitada", titulo: "Solicitada", tipo: "fecha" },
       { clave: "prioridad", titulo: "Prio.", tipo: "numero" },
       { clave: "pedido", titulo: "Pedido", tipo: "pedido" },
-      { clave: "linea", titulo: "Lín.", tipo: "numero" },
+      // Belén, 11/12/2026: la «Fecha Pedido» de RPS (cuándo se grabó). Ocupa
+      // el sitio de la línea, como pidió: a 1366 px no cabían las dos.
+      { clave: "fechaPedido", titulo: "F. pedido", tipo: "fecha" },
       { clave: "cliente", titulo: "Cliente", largo: true },
       { clave: "articulo", titulo: "Artículo", largo: true },
       { clave: "formaEntrega", titulo: "Entrega", largo: true },
