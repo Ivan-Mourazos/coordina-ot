@@ -184,12 +184,15 @@ async function consultarIncidencias(
   return r.recordset.map(deFila);
 }
 
-const pasesGuardados = cacheConDisco<PaseRps[]>("metricas-pases-rps", SEIS_HORAS);
+// «-2»: desde el 11/12/2026 cuenta también las OF sin cierre con fichaje (ver
+// `Fichado`); el nombre nuevo evita servir del disco la cuenta vieja.
+const pasesGuardados = cacheConDisco<PaseRps[]>("metricas-pases-rps-2", SEIS_HORAS);
 
 /** Las OF que OT cerró en RPS antes de que todo pasara por Coordina (ver
  *  COORDINA_EN_USO): la base del % de incidencias para esos meses, para las
  *  que Coordina no conoce. Cerrada = la última de sus tareas de OT
- *  terminada en OLANET o con fin real en RPS, como en el Historial. Son meses
+ *  terminada en OLANET o con fin real en RPS, como en el Historial, y si no
+ *  tiene ninguna de las dos, su último fichaje (ver `Fichado`). Son meses
  *  que ya no cambian, así que se guardan unas horas, y también en disco: la
  *  primera vez tras arrancar no se esperan (ver cache-disco.ts). */
 export async function leerPasesRps(periodo: Periodo, seccion: SeccionId, opciones?: OpcionesRps): Promise<PaseRps[]> {
@@ -214,14 +217,31 @@ async function consultarPases(desde: string, hasta: string): Promise<PaseRps[]> 
     ), FinFase AS (
       SELECT orden, fase, MAX(fecha_cambio) AS fin
       FROM dbo.tgm_estadosof_olanet WHERE idestadoof = 3 GROUP BY orden, fase
-    ), Cierres AS (
-      SELECT t.IDManufacturingOrder, MAX(COALESCE(e.fin, CASE WHEN t.RealEndDate > '2000-01-01' THEN t.RealEndDate END)) AS fin
+    ), Tareas AS (
+      SELECT t.IDMOTask, t.IDManufacturingOrder,
+             COALESCE(e.fin, CASE WHEN t.RealEndDate > '2000-01-01' THEN t.RealEndDate END) AS cierre
       FROM dbo.CPRMOTask t
       JOIN Recursos r ON r.IDMOTask = t.IDMOTask
       JOIN dbo.CPRManufacturingOrder m ON m.IDManufacturingOrder = t.IDManufacturingOrder AND m.CodCompany = '001'
       LEFT JOIN FinFase e ON e.orden = m.CodManufacturingOrder AND e.fase = t.CodMOTask
       WHERE COALESCE(t.Description, '') NOT LIKE 'PLANTEAR EN TALLER%'
-      GROUP BY t.IDManufacturingOrder
+    ), Fichado AS (
+      -- Antes de OLANET (mayo de 2026) la tarea de OT casi nunca se cerraba:
+      -- de enero a abril, dos de cada tres OF no tenían cierre y no contaban
+      -- (114 OF en enero frente a ~340 hechas). Sin cierre, vale el último
+      -- fichaje en la tarea: de mayo a noviembre coincide con el cierre de
+      -- OLANET mes a mes (545/549, 506/517, 528/525…), medido el 11/12/2026.
+      -- Desde @desde basta: uno anterior deja la OF fuera del periodo igual.
+      SELECT imp.IDMOTask, MAX(imp.ImputationDate) AS ultimo
+      FROM dbo.CPRImputationMO imp
+      JOIN Tareas ta ON ta.IDMOTask = imp.IDMOTask AND ta.cierre IS NULL
+      WHERE imp.CodCompany = '001' AND imp.Unproductive = 0 AND imp.ImputationDate >= @desde
+      GROUP BY imp.IDMOTask
+    ), Cierres AS (
+      SELECT ta.IDManufacturingOrder, MAX(COALESCE(ta.cierre, f.ultimo)) AS fin
+      FROM Tareas ta
+      LEFT JOIN Fichado f ON f.IDMOTask = ta.IDMOTask
+      GROUP BY ta.IDManufacturingOrder
     ), Autores AS (
       -- Lo mismo que \`autorRps\`, de una pasada: con el OUTER APPLY la vista
       -- TGM_FICHAJES_OT (4 s entera) se leía por cada una de las ~2.500 OF y
