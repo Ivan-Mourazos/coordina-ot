@@ -1,5 +1,17 @@
 [
   {
+    "id": "2026-12-11",
+    "hasta": "ec52dec",
+    "cambios": [
+      {
+        "tipo": "arreglado",
+        "titulo": "Las métricas de enero a abril ya cuentan todas las OF hechas",
+        "apartado": "ot",
+        "tanda": 1
+      }
+    ]
+  },
+  {
     "id": "2026-12-10",
     "hasta": "37520a7",
     "cambios": [
