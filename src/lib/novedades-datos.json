@@ -1,5 +1,18 @@
 [
   {
+    "id": "2026-12-14",
+    "hasta": "c89d211",
+    "cambios": [
+      {
+        "tipo": "nuevo",
+        "titulo": "Si se vuelve a escanear el parte de un pedido que ya pasó al Historial, te avisa la campana",
+        "apartado": "ot",
+        "detalle": "Llega a quien llevaba sus OF; en el Historial el pedido sale marcado y con «Ya lo he visto» se quita para todos.",
+        "tanda": 1
+      }
+    ]
+  },
+  {
     "id": "2026-12-11",
     "hasta": "ec52dec",
     "cambios": [
