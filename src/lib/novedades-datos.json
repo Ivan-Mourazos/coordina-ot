@@ -1,7 +1,7 @@
 [
   {
     "id": "2026-12-14",
-    "hasta": "c89d211",
+    "hasta": "bb40bec",
     "cambios": [
       {
         "tipo": "nuevo",
@@ -9,6 +9,12 @@
         "apartado": "ot",
         "detalle": "Llega a quien llevaba sus OF; en el Historial el pedido sale marcado y con «Ya lo he visto» se quita para todos.",
         "tanda": 1
+      },
+      {
+        "tipo": "nuevo",
+        "titulo": "En la ficha del Historial ves el recorrido del pedido: cuándo se creó, se planteó, se pasó, se fabricó, se entregó y se instaló",
+        "detalle": "Pasa el ratón por cada punto para ver el detalle de esa OF o ese albarán.",
+        "tanda": 2
       }
     ]
   },
