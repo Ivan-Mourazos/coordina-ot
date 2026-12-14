@@ -21,6 +21,7 @@ import { SECCIONES, SECCION_POR_DEFECTO, type SeccionId } from "@/lib/secciones"
 import { fmtMin } from "@/lib/estado";
 import { negocioAparte } from "@/lib/negocio";
 import { CargandoFilas } from "./Cargando";
+import { AvisoParteNuevo } from "./AvisoParteNuevo";
 
 /** Fecha corta con año (dd/mm/aa) y la completa con hora para el `title`.
  *  Siempre con año: la lista baja hasta pedidos de 2024. */
@@ -476,6 +477,10 @@ function FilaHistorial({
   const [compras, setCompras] = useState<Record<string, CompraOF[]> | null>(null);
   // Lo que se vio reservado (registro propio, desde el 30/11/2026).
   const [reservas, setReservas] = useState<ReservasPedido | null>(null);
+  // «Ya lo he visto» pulsado aquí: la lista no se vuelve a pedir sola, así que
+  // la marca de la fila se quita en el acto.
+  const [parteVisto, setParteVisto] = useState(false);
+  const parteReescaneado = item.scanCambiado === true && !parteVisto;
 
   const cargarGastado = useCallback(async () => {
     setGastado(undefined);
@@ -578,6 +583,11 @@ function FilaHistorial({
             {item.estadoActual && (
               <span className="shrink-0 text-[11px] font-semibold text-amber-700 dark:text-amber-300">{item.estadoActual}</span>
             )}
+            {/* Le han vuelto a escanear el parte después de pasarlo. Al
+                desplegar sale el aviso con su «Ya lo he visto». */}
+            {parteReescaneado && (
+              <span className="shrink-0 text-[11px] font-semibold text-amber-700 dark:text-amber-300">Parte re-escaneado</span>
+            )}
           </span>
           <span
             className="pointer-events-none flex min-w-0 items-center gap-1 overflow-hidden"
@@ -616,6 +626,11 @@ function FilaHistorial({
       }
       detalle={
         <>
+          {parteReescaneado && (
+            <div className="pt-1">
+              <AvisoParteNuevo pedido={item.pedido} onVisto={() => setParteVisto(true)} />
+            </div>
+          )}
           {cargando && <p className="py-1 text-xs text-text-muted">Cargando OF…</p>}
           {error && <p className="py-1 text-xs text-error">No se pudieron cargar las OF.</p>}
           {/* Una tarjeta por OF, como en la ficha: ver `OFsEnTarjetas`. */}

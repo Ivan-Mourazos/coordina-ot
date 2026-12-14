@@ -39,7 +39,11 @@ export type NotifTipo =
   // una OF que antes no había que hacer. Es del equipo, como los dos de
   // arriba, y es el más fácil de perderse: el pedido ya estaba archivado en la
   // cabeza de todos.
-  | "ofNueva";
+  | "ofNueva"
+  // El parte re-escaneado de un pedido que YA ESTÁ PASADO: fuera del tablero no
+  // hay fila que lleve el distintivo, así que sin esto se quedaba en una nota
+  // callada en el hilo. Mismo reparto que `parteNuevo` (ver `avisaPartePasado`).
+  | "partePasado";
 
 /** ¿Suena la campana por el parte re-escaneado de este pedido?
  *
@@ -58,6 +62,16 @@ export function avisaParteNuevo(p: Pedido, miId: string | null): boolean {
     p.ofs.filter((o) => o.estado !== "anulada" && o.autorId !== null).map((o) => o.autorId),
   );
   return autores.size === 0 || (miId !== null && autores.has(miId));
+}
+
+/** ¿Suena la campana por el parte re-escaneado de un pedido ya pasado?
+ *
+ *  A quien llevaba sus OF cuando estaba vivo (`autores`, la última foto que se
+ *  le vio en el tablero); si no las llevaba nadie, a todo el equipo de la
+ *  lista. La misma regla que `avisaParteNuevo`, sin lo de «parado»: un pedido
+ *  pasado ya no lo para Producción, lo tiene. */
+export function avisaPartePasado(parte: { autores: readonly string[] }, miId: string | null): boolean {
+  return parte.autores.length === 0 || (miId !== null && parte.autores.includes(miId));
 }
 
 /** Un aviso tal y como se detecta: mirando UNA OF. */
@@ -266,6 +280,8 @@ const DEDUCIDOS: ReadonlySet<NotifTipo> = new Set<NotifTipo>([
   // quitárselo de encima se lo quitaba también a quien sí le importaba. Ahora
   // cada uno lo quita de su campana y el distintivo del pedido se queda.
   "parteNuevo",
+  // Igual que el de arriba, para los pedidos ya pasados.
+  "partePasado",
 ]);
 
 export const esDescartable = (item: NotifItem): boolean => DEDUCIDOS.has(item.tipo);
@@ -282,7 +298,8 @@ function situacionAviso(item: NotifItem): string {
   // al pasar a Producción (sale del tablero y la nota se cuelga de
   // `pedidoFueraDelTablero`). Con él dentro, la nota ya leída volvía a sonar.
   if (item.tipo === "notaNueva") return `${item.tipo}:${item.clave ?? ""}`;
-  if (item.tipo === "parteNuevo") return `${item.pedido.id}:${item.tipo}:${item.clave ?? ""}`;
+  if (item.tipo === "parteNuevo" || item.tipo === "partePasado")
+    return `${item.pedido.id}:${item.tipo}:${item.clave ?? ""}`;
   const ofs = item.ofs
     .map((o) => o.id)
     .sort()

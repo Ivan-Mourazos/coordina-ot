@@ -4,6 +4,7 @@ import { seccionDe } from "@/lib/secciones";
 import { getTablero } from "@/lib/data";
 import { codigoRpsDe } from "@/lib/server/operarios";
 import { soloConSesion } from "@/lib/server/sesion";
+import { pedidosCambiados } from "@/lib/server/scan-db";
 
 // ─── GET /api/historial ──────────────────────────────────────────────────────
 // Página del historial permanente de pedidos finalizados según la sección. El page size
@@ -51,9 +52,17 @@ export async function GET(req: Request) {
       ...filtroOperario(url.searchParams.get("operario")),
     }, tablero.pedidos);
     const busqueda = url.searchParams.get("q")?.trim();
+    // Partes re-escaneados sin dar por visto: aquí y no dentro de la página,
+    // que puede venir de la lista en memoria y no se enteraría de un «Ya lo he
+    // visto». Es una lectura de SQLite con las pocas filas que tienen aviso.
+    const reescaneados = pedidosCambiados();
     return NextResponse.json({
       ...data,
-      pedidos: data.pedidos.map((pedido) => ({ ...pedido, ...(busqueda ? { busqueda } : {}) })),
+      pedidos: data.pedidos.map((pedido) => ({
+        ...pedido,
+        ...(busqueda ? { busqueda } : {}),
+        ...(reescaneados.has(pedido.pedido) ? { scanCambiado: true } : {}),
+      })),
     }, { headers: { "Cache-Control": "no-store" } });
   } catch (e) {
     console.error("[historial] página falló:", (e as Error).message);

@@ -20,9 +20,13 @@ import { useSoloLectura } from "./SoloLectura";
 
 export function AvisoParteNuevo({
   pedido,
+  onVisto,
 }: {
   /** CÓDIGO del pedido. */
   pedido: string;
+  /** Tras guardar el «Ya lo he visto». Lo usa la fila del Historial para
+   *  quitar también su marca, que no se vuelve a pedir hasta recargar. */
+  onVisto?: () => void;
 }) {
   const soloLectura = useSoloLectura();
   const [apagando, setApagando] = useState(false);
@@ -45,6 +49,7 @@ export function AvisoParteNuevo({
       });
       if (!r.ok) throw new Error(String(r.status));
       setApagado(true);
+      onVisto?.();
     } catch {
       // Se vuelve atrás: si no, el aviso quedaría apagado en esta pantalla y
       // encendido para todos los demás, que es la peor de las dos mentiras.

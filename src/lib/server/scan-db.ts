@@ -59,22 +59,158 @@ export function registrarPedidos(codigos: readonly string[], ahora = new Date().
   })();
 }
 
+/** Un pedido tal y como está en el tablero de una lista: lo que hay que
+ *  recordar de él para cuando salga. */
+export interface PedidoVivo {
+  codigo: string;
+  /** Quién lleva sus OF no anuladas. Vacío = nadie todavía. */
+  autores: readonly string[];
+}
+
+/** Cada cuánto se refresca, como mucho, la hora de «visto vivo» de un pedido
+ *  que no ha cambiado de autores. El tablero da una vuelta cada 30 s con unos
+ *  81 pedidos: apuntarla en todas serían 81 escrituras cada media vuelta de
+ *  reloj para una ventana que se mide en meses. */
+const REFRESCO_VIVO_MS = 60 * 60_000;
+
+/** Apunta los pedidos que esta lista tiene vivos, con sus autores.
+ *
+ *  Es lo que permite avisar del parte re-escaneado cuando el pedido YA NO está
+ *  en el tablero (pasado a Producción): para entonces el tablero no sabe nada
+ *  de él, y preguntarle a RPS por sus OF en cada vuelta tardaría de 7 a 15 s.
+ *  Lo que se guarda es la última foto que se le vio vivo.
+ *
+ *  Solo escribe si cambian los autores o si la hora guardada tiene más de una
+ *  hora: en una vuelta normal no toca nada. */
+export function registrarVivosDeSeccion(
+  seccion: string,
+  pedidos: readonly PedidoVivo[],
+  ahora = new Date().toISOString(),
+): void {
+  if (pedidos.length === 0) return;
+  const db = getDb();
+  const caduca = new Date(Date.parse(ahora) - REFRESCO_VIVO_MS).toISOString();
+  const stmt = db.prepare(
+    `INSERT INTO pedido_scan_seccion (pedido, seccion, autores, vivo_at) VALUES (?, ?, ?, ?)
+     ON CONFLICT(pedido, seccion) DO UPDATE
+        SET autores = excluded.autores, vivo_at = excluded.vivo_at
+      WHERE pedido_scan_seccion.autores <> excluded.autores
+         OR pedido_scan_seccion.vivo_at < ?`,
+  );
+  db.transaction(() => {
+    for (const p of pedidos) {
+      const autores = JSON.stringify([...new Set(p.autores)].sort());
+      stmt.run(p.codigo, seccion, autores, ahora, caduca);
+    }
+  })();
+}
+
+/** Cuánto tiempo se sigue vigilando el parte de un pedido después de verlo
+ *  vivo por última vez: seis meses. Pasado eso, un re-escaneo ya no es
+ *  trabajo de OT, y sin tope la cola crecería sin fin —con miles de filas, a
+ *  un pedido le tocaría su vistazo cada varias horas—. */
+export const VENTANA_VIGILANCIA_DIAS = 183;
+
+/** Desde cuándo cuenta un pedido como vigilable, para `pedidosParaRevisar`. */
+export function desdeVigilancia(ahora = new Date()): string {
+  return new Date(ahora.getTime() - VENTANA_VIGILANCIA_DIAS * 86_400_000).toISOString();
+}
+
 /** Los pedidos a los que les toca vistazo, del más antiguo sin revisar al más
  *  reciente. Los que nunca se han mirado van primero (`revisado_at` nulo).
  *
  *  Va con tope porque cada uno cuesta un `stat` contra el share por red: es
  *  mejor mirar unos pocos a menudo que los 81 de golpe y dejar el disco
- *  ocupado. */
-export function pedidosParaRevisar(limite: number): string[] {
+ *  ocupado.
+ *
+ *  Con `desde`, solo los que se vieron vivos desde entonces (ver
+ *  `VENTANA_VIGILANCIA_DIAS`): la última vez que salieron en el tablero de
+ *  alguna lista, o, si eso no consta —los apuntados antes de guardarlo—, cuando
+ *  entraron en la vigilancia. */
+export function pedidosParaRevisar(limite: number, desde: string | null = null): string[] {
+  const db = getDb();
+  if (desde === null) {
+    return (
+      db
+        .prepare(
+          `SELECT pedido FROM pedido_scan
+            ORDER BY revisado_at IS NOT NULL, revisado_at
+            LIMIT ?`,
+        )
+        .all(limite) as { pedido: string }[]
+    ).map((f) => f.pedido);
+  }
+  return (
+    db
+      .prepare(
+        `SELECT p.pedido FROM pedido_scan p
+          WHERE COALESCE(
+                  (SELECT MAX(s.vivo_at) FROM pedido_scan_seccion s WHERE s.pedido = p.pedido),
+                  p.registrado_at
+                ) >= ?
+          ORDER BY p.revisado_at IS NOT NULL, p.revisado_at
+          LIMIT ?`,
+      )
+      .all(desde, limite) as { pedido: string }[]
+  ).map((f) => f.pedido);
+}
+
+/** El parte re-escaneado de un pedido que ya no está vivo en esta lista. */
+export interface PartePasado {
+  codigo: string;
+  /** La huella del escaneo sin dar por visto: distingue uno del siguiente. */
+  marca: string;
+  /** Quién llevaba sus OF la última vez que se le vio vivo. */
+  autores: string[];
+}
+
+/** Los partes re-escaneados y sin dar por visto de pedidos que estuvieron en
+ *  esta lista y ya no están vivos en ella (`vivos`: los códigos que el tablero
+ *  trae ahora sin pasar). Dentro de la misma ventana que la vigilancia.
+ *
+ *  Solo SQLite, y solo las filas con aviso pendiente: corre en cada vuelta del
+ *  tablero. */
+export function partesPasadosDeSeccion(
+  seccion: string,
+  vivos: ReadonlySet<string>,
+  desde: string,
+): PartePasado[] {
+  const filas = getDb()
+    .prepare(
+      `SELECT s.pedido, p.huella_actual, s.autores
+         FROM pedido_scan_seccion s
+         JOIN pedido_scan p ON p.pedido = s.pedido
+        WHERE s.seccion = ? AND s.vivo_at >= ?
+          AND p.huella_vista IS NOT NULL AND p.huella_actual IS NOT NULL
+          AND p.huella_actual <> p.huella_vista`,
+    )
+    .all(seccion, desde) as { pedido: string; huella_actual: string; autores: string }[];
+  return filas
+    .filter((f) => !vivos.has(f.pedido))
+    .map((f) => ({ codigo: f.pedido, marca: f.huella_actual.slice(0, 12), autores: leerAutores(f.autores) }));
+}
+
+function leerAutores(json: string): string[] {
+  try {
+    const v: unknown = JSON.parse(json);
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+/** ¿Tiene este pedido el parte re-escaneado sin dar por visto? Para la ficha
+ *  del Historial, que se abre de uno en uno. */
+export function parteSinVer(pedido: string): boolean {
   return (
     getDb()
       .prepare(
-        `SELECT pedido FROM pedido_scan
-          ORDER BY revisado_at IS NOT NULL, revisado_at
-          LIMIT ?`,
+        `SELECT 1 FROM pedido_scan
+          WHERE pedido = ? AND huella_vista IS NOT NULL AND huella_actual IS NOT NULL
+            AND huella_actual <> huella_vista`,
       )
-      .all(limite) as { pedido: string }[]
-  ).map((f) => f.pedido);
+      .get(pedido) !== undefined
+  );
 }
 
 /** Guarda lo que el vigilante acaba de ver en el disco.

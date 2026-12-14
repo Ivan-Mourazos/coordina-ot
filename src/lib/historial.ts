@@ -72,6 +72,9 @@ export interface HistorialItem {
   /** Consulta que RPS ha encontrado, incluso en OFs ausentes de esta cabecera.
    *  Permite al buscador global conservarla solo mientras siga esa consulta. */
   busqueda?: string;
+  /** Han vuelto a escanear su parte y nadie lo ha dado por visto. Lo pone la
+   *  ruta leyendo lo que dejó el vigilante (SQLite, sin tocar el share). */
+  scanCambiado?: boolean;
   pedido: string;
   cliente: string | null;
   finalizada: string; // ISO
@@ -909,6 +912,8 @@ export function esImagen(archivo: string): boolean {
 
 export interface HistorialPedidoDetalle {
   estadoActual?: string;
+  /** Ver `HistorialItem.scanCambiado`. */
+  scanCambiado?: boolean;
   codigo: string;
   cliente: string | null;
   negocio: string | null;

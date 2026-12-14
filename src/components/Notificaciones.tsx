@@ -32,6 +32,7 @@ const META: Record<NotifTipo, { label: string; vista: Vista; dot: string }> = {
   // cambiado por detrás, míralo antes de seguir". Suelen venir juntos —añaden
   // trabajo al pedido y vuelven a escanear el parte.
   ofNueva: { label: "OF nueva en un pedido pasado", vista: "asignar", dot: "bg-amber-500" },
+  partePasado: { label: "Parte re-escaneado en un pedido pasado", vista: "asignar", dot: "bg-amber-500" },
 };
 
 /** El color del número de la campana (30/11/2026, Iván): si todo lo que
@@ -70,6 +71,9 @@ function detalleDe(item: NotifItem): string {
   if (item.tipo === "notaNueva") return item.texto ?? "Nota nueva en el pedido";
   if (item.tipo === "parteNuevo")
     return "Puede traer cambios: míralo antes de seguir";
+  // Lo que se sabe y no más: que se ha vuelto a escanear. Si ha cambiado algo
+  // no lo sabemos (ver lib/pedido-scan.ts).
+  if (item.tipo === "partePasado") return "Se ha vuelto a escanear, revísalo";
   if (item.tipo === "ofNueva")
     return item.ofs.length === 1
       ? `${item.ofs[0].codigo} — ${item.ofs[0].descripcion}`
@@ -228,7 +232,7 @@ export function Notificaciones({
                         )}
                       </span>
                     </button>
-                    {item.tipo === "parteNuevo" && (
+                    {(item.tipo === "parteNuevo" || item.tipo === "partePasado") && (
                       <button
                         onClick={() => onDescartar(item)}
                         aria-label={`Quitar de mi campana el aviso de ${item.pedido.codigo}`}

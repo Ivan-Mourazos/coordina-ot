@@ -67,11 +67,13 @@ import {
   type AvisoSuelto,
   type NotifItem,
   avisaParteNuevo,
+  avisaPartePasado,
   motivoAviso,
   textoLlano,
   pedidoFueraDelTablero,
   esPedidoFueraDelTablero,
 } from "@/lib/notificaciones";
+import type { PartePasadoTablero } from "@/lib/data";
 import { useHydrated } from "@/lib/useHydrated";
 import { useContenidoFluido } from "@/lib/useContenidoFluido";
 import { ahoraDelServidor, desfaseDeCabecera, fijarDesfaseServidor } from "@/lib/reloj-servidor";
@@ -636,6 +638,9 @@ export function Board({
   // servidor con la sesión; antes llegaban todas las del equipo y la campana
   // sonaba por cualquier nota. `misDestinos` dice por qué me llega cada una.
   const [notasRecientes, setNotasRecientes] = useState<NotaPedido[]>([]);
+  // Partes re-escaneados de pedidos de esta lista que ya están pasados. Llegan
+  // con el tablero (ver `Tablero.partesPasados`) y solo sirven a la campana.
+  const [partesPasados, setPartesPasados] = useState<PartePasadoTablero[]>([]);
   const [misDestinos, setMisDestinos] = useState<string[]>([]);
   const personas = usePersonas();
   // Si las notas han llegado del servidor ALGUNA VEZ. Sin esto la poda de
@@ -761,7 +766,12 @@ export function Board({
         if (!r.ok) return;
 
         // Si se ha desplegado con la pestaña abierta lo mira `useVersionNueva`.
-        const t = (await r.json()) as { pedidos: Pedido[]; operarios?: Operario[]; calculadoAt?: string };
+        const t = (await r.json()) as {
+          pedidos: Pedido[];
+          operarios?: Operario[];
+          calculadoAt?: string;
+          partesPasados?: PartePasadoTablero[];
+        };
 
         // Un sondeo arrancado antes del pase no puede reponer la foto vieja
         // después de que el servidor haya confirmado el envío.
@@ -787,6 +797,7 @@ export function Board({
         // DE QUÉ SECCIÓN son los pedidos que acaban de entrar. De esto depende
         // que se pueda podar la lista de avisos ya vistos; ver allí.
         setSeccionDeLosPedidos(pedida);
+        setPartesPasados(t.partesPasados ?? []);
       } catch {
         // sin red o servidor reiniciando: el siguiente tick lo reintenta
       }
@@ -1331,6 +1342,22 @@ export function Board({
         out.push({ pedido: p, of: null, tipo: "parteNuevo", clave: `parte:${p.scanMarca ?? ""}` });
     }
 
+    // El mismo aviso para los pedidos ya PASADOS: fuera del tablero no hay fila
+    // que lleve el distintivo, y el re-escaneo se quedaba en una nota callada
+    // del hilo. Abre su ficha del Historial, donde está el «Ya lo he visto».
+    // A quien llevaba sus OF, o a todos si no las llevaba nadie.
+    for (const parte of partesPasados) {
+      if (!avisaPartePasado(parte, miId)) continue;
+      // Si ya hay aviso de este pedido vivo en la lista, no se repite.
+      if (procesadosAll.some((p) => p.codigo === parte.codigo)) continue;
+      out.push({
+        pedido: pedidoFueraDelTablero(parte.codigo),
+        of: null,
+        tipo: "partePasado",
+        clave: `parte:${parte.marca}`,
+      });
+    }
+
     // Trabajo aparecido en un pedido que ya se había pasado a Producción. Lo
     // deduce el servidor al fusionar el overlay (ver `aplicarOverlay`): el
     // pedido vuelve al tablero y trae dentro qué OF lo han reabierto. Sin este
@@ -1347,7 +1374,7 @@ export function Board({
       }
     }
     return agruparAvisos(out);
-  }, [procesadosAll, miId, espectador, avisosMov, operarios, notasRecientes, misDestinos, personas, vecinasClave, pedidosVecinos]);
+  }, [procesadosAll, miId, espectador, avisosMov, operarios, notasRecientes, misDestinos, personas, vecinasClave, pedidosVecinos, partesPasados]);
 
   // ── Avisos deducidos ya abiertos ──
   // En localStorage y no en el servidor como los de movimiento: estos se

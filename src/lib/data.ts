@@ -19,6 +19,19 @@ export interface Tablero {
   /** La hora del servidor a la que se calcularon los minutos de fichaje. Desde
    *  ella adelanta el navegador los que siguen corriendo (ver `OF.ritmoVivo`). */
   calculadoAt?: string;
+  /** Partes re-escaneados sin dar por visto de pedidos que estuvieron en esta
+   *  lista y ya están pasados (ver `partesPasadosDeSeccion`). La campana avisa
+   *  de ellos: en el tablero ya no hay fila que lleve el distintivo. */
+  partesPasados?: PartePasadoTablero[];
+}
+
+/** Ver `Tablero.partesPasados`. */
+export interface PartePasadoTablero {
+  codigo: string;
+  /** Distingue un escaneo del siguiente, como `Pedido.scanMarca`. */
+  marca: string;
+  /** Quién llevaba sus OF cuando estaba vivo. Vacío = nadie. */
+  autores: string[];
 }
 
 /** El tablero de una sección. Sin decir cuál, la de siempre (Oficina Técnica):
@@ -66,9 +79,22 @@ export async function getTablero(seccion: SeccionId = SECCION_POR_DEFECTO): Prom
     // pedidos hay vivos —para que el vigilante sepa a quién mirar— y se lee lo
     // que ya dejó dicho. El `stat` va contra un share por red y esto corre en
     // cada vuelta del tablero, con 81 pedidos dentro.
-    const { registrarPedidos, marcasDeCambiados } = await import("./server/scan-db");
+    const { registrarPedidos, marcasDeCambiados, registrarVivosDeSeccion, partesPasadosDeSeccion, desdeVigilancia } =
+      await import("./server/scan-db");
     registrarPedidos(conTiempos.pedidos.map((p) => p.codigo));
     const cambiados = marcasDeCambiados();
+    // Lo que no está pasado (`completado`): de esto se acuerda la web para
+    // cuando el pedido salga del tablero —a quién avisar y hasta cuándo
+    // vigilarlo—. Solo SQLite, y casi nunca escribe (ver la función).
+    const vivos = conTiempos.pedidos.filter((p) => p.situacion !== "completado");
+    registrarVivosDeSeccion(
+      seccion,
+      vivos.map((p) => ({
+        codigo: p.codigo,
+        autores: p.ofs.flatMap((o) => (o.estado !== "anulada" && o.autorId ? [o.autorId] : [])),
+      })),
+    );
+    const partesPasados = partesPasadosDeSeccion(seccion, new Set(vivos.map((p) => p.codigo)), desdeVigilancia());
 
     return {
       ...conTiempos,
@@ -79,6 +105,7 @@ export async function getTablero(seccion: SeccionId = SECCION_POR_DEFECTO): Prom
       }),
       dobleFichaje,
       calculadoAt,
+      partesPasados,
     };
   } catch (e) {
     console.warn("[coordina] overlay no disponible:", (e as Error).message);

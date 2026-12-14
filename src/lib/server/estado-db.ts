@@ -71,6 +71,18 @@ function abrir(): Database.Database {
       huella_vista  TEXT
     );
     CREATE INDEX IF NOT EXISTS idx_pedido_scan_revisado ON pedido_scan(revisado_at);
+    -- En qué lista estuvo vivo cada pedido, cuándo se le vio por última vez y
+    -- quién llevaba sus OF entonces. Es lo que queda cuando sale del tablero:
+    -- a quién avisar si le re-escanean el parte ya pasado, y hasta cuándo
+    -- vigilarlo. Ver scan-db.ts.
+    CREATE TABLE IF NOT EXISTS pedido_scan_seccion (
+      pedido  TEXT NOT NULL,
+      seccion TEXT NOT NULL,
+      -- JSON: los autores de sus OF no anuladas, ordenados. '[]' = sin autor.
+      autores TEXT NOT NULL DEFAULT '[]',
+      vivo_at TEXT NOT NULL,
+      PRIMARY KEY (pedido, seccion)
+    );
     CREATE TABLE IF NOT EXISTS acciones_log (
       id          INTEGER PRIMARY KEY AUTOINCREMENT,
       ts          TEXT NOT NULL,

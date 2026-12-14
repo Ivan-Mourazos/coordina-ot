@@ -3,7 +3,7 @@ import { createReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
 import { OPERARIO_SISTEMA, textoNotaReescaneo } from "../pedido-scan";
 import { crearNota } from "./notas-db";
-import { anotarVistazo, mtimeConocido, pedidosParaRevisar } from "./scan-db";
+import { anotarVistazo, desdeVigilancia, mtimeConocido, pedidosParaRevisar } from "./scan-db";
 import { rutaPdfPedido } from "./pdf-pedido";
 
 // ─── Vigilante del parte escaneado ───────────────────────────────────────────
@@ -18,7 +18,10 @@ import { rutaPdfPedido } from "./pdf-pedido";
 // van fuera, a ritmo lento, y el tablero lee lo ya sabido de SQLite.
 //
 // A QUIÉN MIRA. Solo a lo que `getTablero()` haya registrado, así que este
-// worker NO le pregunta nada a RPS: esa consulta tarda de 7 a 15 s.
+// worker NO le pregunta nada a RPS: esa consulta tarda de 7 a 15 s. Y de eso,
+// a lo vivo y a lo que salió del tablero hace menos de seis meses (ver
+// `VENTANA_VIGILANCIA_DIAS`): los pasados se siguen mirando porque el cliente
+// a veces cambia el pedido después, pero sin tope la cola crece sin fin.
 //
 // DOS PASOS, Y EL SEGUNDO CASI NUNCA. El `stat` dice si el fichero se ha
 // tocado; solo entonces se lee entero para sacarle la huella. Mirar el mtime a
@@ -110,7 +113,7 @@ async function huellaDelParte(pedido: string): Promise<string | null> {
  *
  *  Devuelve cuántos estrenaron aviso (para los tests y para el registro). */
 export async function revisarUnaTanda(porTanda = POR_TANDA): Promise<number> {
-  const pedidos = pedidosParaRevisar(porTanda);
+  const pedidos = pedidosParaRevisar(porTanda, desdeVigilancia());
   let nuevos = 0;
   for (const pedido of pedidos) {
     const mtime = await mtimeDelParte(pedido);

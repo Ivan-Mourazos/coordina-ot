@@ -11,6 +11,7 @@ import {
   TITULO_BLOQUE,
 } from "./MarcoFicha";
 import { NotasPedido } from "./NotasPedido";
+import { AvisoParteNuevo } from "./AvisoParteNuevo";
 import { AcentoBloque } from "./AcentoBloque";
 import { FasesSinFinalizar } from "./FasesSinFinalizar";
 import { RecuperarPedido } from "./RecuperarPedido";
@@ -307,6 +308,10 @@ export function HistorialDrawer({
 
               {/* Lo mismo que en la ficha del tablero: la NC del pedido y en
                   qué pedido se rectificó, o de cuál es rectificación. */}
+              {/* Le han vuelto a escanear el parte después de pasarlo: lo
+                  primero, como en la ficha del tablero. A esta ficha lleva el
+                  aviso de la campana, y aquí se da por visto. */}
+              {detalle?.scanCambiado && <AvisoParteNuevo key={`aviso:${pedido}`} pedido={pedido} />}
               <NoConformidadesPedido key={`nc:${pedido}`} pedido={pedido} onAbrirPedido={onAbrirPedidoPorCodigo} />
               <NotasPedido key={pedido} pedido={pedido} miId={miId} operarios={operarios} />
 
