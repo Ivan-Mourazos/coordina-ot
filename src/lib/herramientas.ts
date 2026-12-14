@@ -274,6 +274,14 @@ export function botonPlantearHistorial(codigo: string, familias: readonly string
   return url ? { modo: "abrir", url: url.replace("?pedido=", "?revisar=") } : null;
 }
 
+/** «Abrir» en ACOPLA sin mirar las OF: para un pedido que ACOPLA ya tiene
+ *  guardado aunque aquí no se reconozca como suyo (Iván, 14/12/2026: el
+ *  rectificado de una lona de remolque, AR.26.05925). */
+export function botonAbrirAcopla(codigo: string): { modo: ModoPlantear; url: string } | null {
+  const url = urlPlanteamientos(codigo);
+  return url ? { modo: "abrir", url: url.replace("?pedido=", "?revisar=") } : null;
+}
+
 export function botonPlantear(
   codigo: string,
   ofs: readonly {

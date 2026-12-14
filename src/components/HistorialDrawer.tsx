@@ -211,7 +211,7 @@ export function HistorialDrawer({
           // Los mismos atajos que la ficha del tablero (Iván, 08/11/2026): el
           // pedido ya está pasado, así que Planteamientos va en «Abrir».
           acciones={esPedidoDeVenta ? (
-            <AtajosPedido codigo={pedido} plantear={detalle ? botonPlantearHistorial(pedido, detalle.familias) : null} />
+            <AtajosPedido codigo={pedido} plantear={detalle ? botonPlantearHistorial(pedido, detalle.familias) : null} buscarEnAcopla={!!detalle} />
           ) : undefined}
         />
       }

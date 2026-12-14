@@ -811,7 +811,7 @@ export function Drawer({
               {!soloLectura && (
                 <PedirVisita pedido={pedido} operarios={operarios} miId={miId} onPedida={() => setVisitasPedidas((n) => n + 1)} />
               )}
-              <AtajosPedido codigo={pedido.codigo} plantear={plantear} />
+              <AtajosPedido codigo={pedido.codigo} plantear={plantear} buscarEnAcopla={!soloLectura} />
             </div>
           }
         />

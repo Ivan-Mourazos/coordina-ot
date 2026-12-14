@@ -1,9 +1,28 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import { ROL } from "@/lib/estado";
 import { abrirEnPlanteamientos } from "@/lib/abrir-planteamientos";
-import type { ModoPlantear } from "@/lib/herramientas";
+import { botonAbrirAcopla, type ModoPlantear } from "@/lib/herramientas";
 import { AbrirCad } from "./AbrirCad";
+
+/** ¿Tiene ACOPLA el pedido guardado? false mientras se pregunta o si no se
+ *  pudo saber: el botón solo aparece con un sí. */
+function useGuardadoEnAcopla(codigo: string, preguntar: boolean): boolean {
+  const [respuesta, setRespuesta] = useState<{ codigo: string; guardado: boolean } | null>(null);
+  useEffect(() => {
+    if (!preguntar) return;
+    const abort = new AbortController();
+    fetch(`/api/acopla?pedido=${encodeURIComponent(codigo)}`, { cache: "no-store", signal: abort.signal })
+      .then(async (res) => (res.ok ? ((await res.json()) as { guardado: boolean | null }) : null))
+      .then((data) => {
+        if (!abort.signal.aborted) setRespuesta({ codigo, guardado: data?.guardado === true });
+      })
+      .catch(() => {});
+    return () => abort.abort();
+  }, [codigo, preguntar]);
+  return preguntar && respuesta?.codigo === codigo && respuesta.guardado;
+}
 
 /** Rótulo, ayuda y color del botón de Planteamientos TGM según lo que toque
  *  (ver `botonPlantear`). El verbo dice qué vas a hacer y el logo de
@@ -39,7 +58,20 @@ const BOTON_PLANTEAR: Record<ModoPlantear, { texto: string; ayuda: string; color
  *  derecha, con «Abrir CAD» en la esquina: sin el de Planteamientos se quedaba
  *  a la izquierda (Iván, 07/11/2026). Lo usan la ficha del tablero y la del
  *  Historial, que también los necesita (08/11/2026). */
-export function AtajosPedido({ codigo, plantear }: { codigo: string; plantear: { modo: ModoPlantear; url: string } | null }) {
+export function AtajosPedido({
+  codigo,
+  plantear: segunOfs,
+  buscarEnAcopla = false,
+}: {
+  codigo: string;
+  plantear: { modo: ModoPlantear; url: string } | null;
+  /** Sin botón por las OF, preguntar a ACOPLA si tiene el pedido guardado y,
+   *  si lo tiene, sacar «Abrir» (Iván, 14/12/2026: el rectificado de una lona
+   *  de remolque no salía, y ACOPLA sí lo tenía). */
+  buscarEnAcopla?: boolean;
+}) {
+  const guardado = useGuardadoEnAcopla(codigo, buscarEnAcopla && !segunOfs);
+  const plantear = segunOfs ?? (guardado ? botonAbrirAcopla(codigo) : null);
   return (
     <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
       {plantear && (
