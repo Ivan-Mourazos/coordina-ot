@@ -4,151 +4,84 @@ import { open } from "node:fs/promises";
 import path from "node:path";
 import { segmentosEnShare } from "../historial";
 import {
+  DESDE_SOLICITUDES,
   ROL_RPS,
   comoDocumentoRps,
-  enriquecer,
-  extensionPorContenido,
-  type FilaVista,
-  WORKFLOW_SOLICITUDES,
   componerSolicitudes,
-  type FilaCampo,
-  type FilaTarea,
+  extensionPorContenido,
+  nombreDeRuta,
+  type FilaVista,
   type Solicitud,
 } from "../solicitudes";
 import type { SeccionId } from "../secciones";
 
 // ─── Solicitudes de comerciales: lectura de RPS ──────────────────────────────
-// Solo lectura. La lógica y qué es cada cosa, en lib/solicitudes.ts. Cuando
-// llegue la vista que prepara David, se cambia esto y nada más.
+// Solo lectura, de la vista TGM_WF_COORDINA de David (14/12/2026: ya no se
+// mira ningún workflow). La lógica y qué es cada cosa, en lib/solicitudes.ts.
+//
+// La vista no trae la oportunidad: sale de la actividad del comercial
+// (FACActivitySL.IDOportunity, en todas las de los últimos 180 días), y el
+// presupuesto, de la oportunidad. Medido el 14/12/2026: ~0,4 s desde 2025.
 
+/** Un minuto de caché: lo piden a la vez la pestaña y su contador, y lo que se
+ *  hace en RPS tiene que verse enseguida. */
 const CACHE_MS = 60_000;
 
-const ROLES = Object.values(ROL_RPS).map((r) => `'${r}'`).join(",");
+let guardado: { hasta: number; filas: Promise<FilaVista[]> } | null = null;
 
-/** Las ejecuciones que pasaron por OT o Diseño. El rol se toma de la tarea de
- *  coger, que es la única asignada a un rol y no a una persona. */
-const EJECUCIONES = `
-  WITH ejecucion AS (
-    SELECT DISTINCT t.WorkflowInstanceID AS instancia, a.CodRole AS rol
-      FROM dbo.BPMTask t WITH (NOLOCK)
-      JOIN dbo.BPMWorkflow w ON w.IDWorkflow = t.IDWorkflow
-      JOIN dbo.BPMTaskAssignation a ON a.IDTask = t.IDTask
-     WHERE w.Description = @workflow
-       AND t.CodCompany = '001'
-       AND t.Description LIKE 'Formulario asignar trabajo%'
-       AND a.CodRole IN (${ROLES})
-  )`;
-
-type Datos = { tareas: FilaTarea[]; campos: FilaCampo[] };
-let guardado: { hasta: number; datos: Promise<Datos> } | null = null;
-
-async function consultar(): Promise<Datos> {
+async function consultar(): Promise<FilaVista[]> {
   const pool = await getPool();
-  const peticion = () => pool.request().input("workflow", sql.NVarChar(100), WORKFLOW_SOLICITUDES);
-  const tareas = await peticion().query<Omit<FilaTarea, "creada" | "cerrada"> & { creada: Date; cerrada: Date | null }>(`
-    ${EJECUCIONES}
-    SELECT CONVERT(varchar(36), t.IDTask) AS tarea, CONVERT(varchar(36), t.WorkflowInstanceID) AS instancia, e.rol,
-           CONVERT(nvarchar(1000), tr.Label) AS etiqueta, tr.State AS estadoEjecucion, t.Description AS descripcion,
-           t.AssignedUser AS usuario, t.RowCreatedBy AS creadaPor, t.CompletedBy AS cerradaPor,
-           t.CreationTimestamp AS creada, t.EndDate AS cerrada
-      FROM ejecucion e
-      JOIN dbo.BPMTask t WITH (NOLOCK) ON t.CodCompany = '001' AND t.WorkflowInstanceID = e.instancia
-      LEFT JOIN dbo.BPMWorkflowTracking tr ON tr.WorkflowInstanceID = e.instancia`);
-  const campos = await peticion().query<FilaCampo>(`
-    ${EJECUCIONES}
-    SELECT CONVERT(varchar(36), d.IDTask) AS tarea, f.Caption AS campo,
-           COALESCE(CONVERT(nvarchar(2000), f.TextValue), f.StringValue) AS valor
-      FROM ejecucion e
-      JOIN dbo.BPMTask t WITH (NOLOCK) ON t.CodCompany = '001' AND t.WorkflowInstanceID = e.instancia
-      JOIN dbo.BPMDataFormTask d ON d.IDTask = t.IDTask
-      JOIN dbo.BPMDataFormField f ON f.IDDataFormTask = d.IDDataFormTask
-     WHERE f.Caption IN ('Descripcion oportunidad', 'Comentario comercial', 'Comentarios',
-                         'Adjunto 1 comercial', 'Adjunto 2 comercial')`);
-  return {
-    tareas: tareas.recordset.map((t) => ({
-      ...t,
-      creada: t.creada.toISOString(),
-      cerrada: t.cerrada ? t.cerrada.toISOString() : null,
-    })),
-    campos: campos.recordset,
-  };
+  const r = await pool
+    .request()
+    .input("desde", sql.DateTime, new Date(`${DESDE_SOLICITUDES}T00:00:00`))
+    .query<{
+      rol: string;
+      actividad: string;
+      comercial: string | null;
+      descripcionActividad: string | null;
+      comentarioComercial: string | null;
+      fechaCreacion: Date;
+      documento1: string | null;
+      documento2: string | null;
+      actividadTecnico: string | null;
+      tecnico: string | null;
+      comentarioTecnico: string | null;
+      fechaRealizacion: Date | null;
+      documentoTecnico: string | null;
+      idOportunidad: string | null;
+      oportunidad: string | null;
+      descripcionOportunidad: string | null;
+      presupuesto: string | null;
+    }>(`
+      SELECT v.Rol AS rol, v.ActividadComercial AS actividad, v.Comercial AS comercial,
+             v.DescripcionActividad AS descripcionActividad, v.ComentarioComercial AS comentarioComercial,
+             v.FechaCreacion AS fechaCreacion,
+             v.Documento1Comercial AS documento1, v.Documento2Comercial AS documento2,
+             v.ActividadTecnico AS actividadTecnico, v.Tecnico AS tecnico,
+             v.ComentarioTecnico AS comentarioTecnico, v.FechaRealizacion AS fechaRealizacion,
+             v.DocumentoSubidoTecnico AS documentoTecnico,
+             CONVERT(varchar(36), a.IDOportunity) AS idOportunidad, o.CodOportunity AS oportunidad,
+             o.Description AS descripcionOportunidad, o.CodSalesQuote AS presupuesto
+        FROM dbo.TGM_WF_COORDINA v
+        LEFT JOIN dbo.FACActivitySL a ON a.CodCompany = '001' AND a.CodActivity = v.ActividadComercial
+        LEFT JOIN dbo.FACOportunitySL o ON o.IDOportunity = a.IDOportunity
+       WHERE v.FechaCreacion >= @desde AND v.ActividadComercial IS NOT NULL`);
+  return r.recordset.map((f) => ({
+    ...f,
+    actividad: f.actividad.trim(),
+    fechaCreacion: f.fechaCreacion.toISOString(),
+    fechaRealizacion: f.fechaRealizacion ? f.fechaRealizacion.toISOString() : null,
+  }));
 }
 
-/** Un minuto de caché: lo piden a la vez la pestaña y su contador, y coger una
- *  en RPS tiene que verse enseguida. */
-function datos(): Promise<Datos> {
-  if (guardado && guardado.hasta > Date.now()) return guardado.datos;
-  const consulta = consultar();
-  guardado = { hasta: Date.now() + CACHE_MS, datos: consulta };
-  consulta.catch(() => {
+function filasVista(): Promise<FilaVista[]> {
+  if (guardado && guardado.hasta > Date.now()) return guardado.filas;
+  const filas = consultar();
+  guardado = { hasta: Date.now() + CACHE_MS, filas };
+  filas.catch(() => {
     guardado = null;
   });
-  return consulta;
-}
-
-// ─── La vista de David (TGM_WF_COORDINA, 03/11/2026) ─────────────────────────
-// Trae lo que el workflow no guarda: la respuesta del técnico, cuándo la terminó
-// y el documento que subió. Tarda unos segundos, y lo que trae cambia poco: diez
-// minutos de caché. Si falla, la pestaña sigue igual, sin esos datos.
-
-const CACHE_VISTA_MS = 10 * 60_000;
-const ESPERA_TRAS_FALLO_MS = 5 * 60_000;
-let vistaGuardada: { hasta: number; filas: Promise<FilaVista[]> } | null = null;
-/** La última lectura buena. Sin el filtro de 180 días (David, 04/11/2026) la
- *  vista tarda ~15 s: al caducar se sirve esta mientras se refresca por detrás,
- *  y solo espera el primero tras arrancar. */
-let vistaBuena: FilaVista[] | null = null;
-
-function vista(): Promise<FilaVista[]> {
-  if (vistaGuardada && vistaGuardada.hasta > Date.now()) return vistaGuardada.filas;
-  const filas = leerVista();
-  vistaGuardada = { hasta: Date.now() + CACHE_VISTA_MS, filas };
-  filas.then(
-    (f) => {
-      vistaBuena = f;
-    },
-    (e: Error) => {
-      console.error("[solicitudes] la vista TGM_WF_COORDINA falló (se reintenta en 5 min):", e.message);
-      // Un fallo de la vista no se arregla insistiendo en cada petición (04/11/2026:
-      // un técnico con dos documentos la rompía entera): se espera cinco minutos,
-      // sirviendo mientras la última lectura buena o nada.
-      const espera = Date.now() + ESPERA_TRAS_FALLO_MS;
-      const reserva = vistaBuena;
-      vistaGuardada = {
-        hasta: espera,
-        filas: reserva ? Promise.resolve(reserva) : Promise.reject(new Error("La vista falló hace poco; se reintenta en unos minutos")),
-      };
-      vistaGuardada.filas.catch(() => {});
-    },
-  );
-  return vistaBuena ? Promise.resolve(vistaBuena) : filas;
-}
-
-function leerVista(): Promise<FilaVista[]> {
-  return getPool()
-    .then((pool) =>
-      pool.request().query<{
-        instancia: string;
-        actividadComercial: string | null;
-        actividadTecnico: string | null;
-        tecnico: string | null;
-        comentarioTecnico: string | null;
-        fechaRealizacion: Date | null;
-        documentoTecnico: string | null;
-      }>(`
-        SELECT WorkflowInstanceID AS instancia, ActividadComercial AS actividadComercial,
-               ActividadTecnico AS actividadTecnico, Tecnico AS tecnico,
-               ComentarioTecnico AS comentarioTecnico, FechaRealizacion AS fechaRealizacion,
-               DocumentoSubidoTecnico AS documentoTecnico
-          FROM dbo.TGM_WF_COORDINA`),
-    )
-    .then((r) =>
-      r.recordset.map((f) => ({
-        ...f,
-        instancia: f.instancia.trim().toLowerCase(),
-        fechaRealizacion: f.fechaRealizacion ? f.fechaRealizacion.toISOString() : null,
-      })),
-    );
+  return filas;
 }
 
 const RAIZ_DOCS =
@@ -165,13 +98,15 @@ export function rutaLocal(guardada: string): string | null {
   return path.resolve(ruta).startsWith(path.resolve(/*turbopackIgnore: true*/ RAIZ_DOCS)) ? ruta : null;
 }
 
-/** El nombre con extensión de cada documento del técnico, por ruta. Para saberla
+/** El nombre con extensión de cada documento sin ella, por ruta. Para saberla
  *  hay que leer el principio del fichero: se hace una vez y se recuerda. */
 const extensiones = new Map<string, string | null>();
 
+const conExtension = (nombre: string) => /\.[a-z0-9]{2,4}$/i.test(nombre);
+
 async function nombreDocumento(guardada: string): Promise<string | null> {
-  const nombre = path.win32.basename(guardada.trim());
-  if (/\.[a-z0-9]{2,4}$/i.test(nombre)) return nombre;
+  const nombre = nombreDeRuta(guardada);
+  if (conExtension(nombre)) return nombre;
   if (!extensiones.has(guardada)) {
     const ruta = rutaLocal(guardada);
     let ext: string | null = null;
@@ -197,54 +132,39 @@ async function nombreDocumento(guardada: string): Promise<string | null> {
 export async function leerSolicitudes(seccion: SeccionId): Promise<Solicitud[]> {
   const rol = ROL_RPS[seccion];
   if (!rol || process.env.DATASOURCE !== "rps") return [];
-  const { tareas, campos } = await datos();
-  const solicitudes = componerSolicitudes(tareas, campos, rol);
-  let filas: FilaVista[];
-  try {
-    filas = await vista();
-  } catch {
-    // Ya lo dijo `vista()` una vez; aquí solo se sigue sin esos datos.
-    return solicitudes;
-  }
-  // Solo se miran los documentos de las solicitudes que se enseñan.
-  const ids = new Set(solicitudes.map((s) => s.id.toLowerCase()));
+  const filas = await filasVista();
+  // Solo se abre el fichero de los documentos del técnico sin extensión, y de
+  // ocho en ocho: la primera vez pueden ser muchos en el share.
   const nombres = new Map<string, string | null>();
-  // De ocho en ocho: la primera vez son cientos de ficheros en el share.
-  const pendientes = filas.filter((f) => f.documentoTecnico && ids.has(f.instancia));
+  const pendientes = filas.filter((f) => f.documentoTecnico?.trim());
   for (let i = 0; i < pendientes.length; i += 8) {
     await Promise.all(
-      pendientes.slice(i, i + 8).map(async (f) => nombres.set(f.instancia, await nombreDocumento(f.documentoTecnico!))),
+      pendientes.slice(i, i + 8).map(async (f) => nombres.set(f.actividad, await nombreDocumento(f.documentoTecnico!))),
     );
   }
-  return enriquecer(solicitudes, filas, (instancia) => nombres.get(instancia.toLowerCase()) ?? null);
+  return componerSolicitudes(filas, rol, (actividad) => nombres.get(actividad) ?? null);
 }
 
-/** La ruta y el nombre del documento del técnico de una solicitud, de la vista:
- *  el navegador solo manda el identificador de la solicitud. */
-export async function documentoTecnico(instancia: string): Promise<{ guardada: string; archivo: string } | null> {
+/** La fila de una actividad del comercial, de la vista y solo si es de OT o
+ *  Diseño: el navegador solo manda el código de la actividad. */
+async function filaDe(actividad: string): Promise<FilaVista | null> {
   if (process.env.DATASOURCE !== "rps") return null;
-  const f = (await vista()).find((x) => x.instancia === instancia.toLowerCase());
-  if (!f?.documentoTecnico) return null;
-  const archivo = await nombreDocumento(f.documentoTecnico);
-  return archivo ? { guardada: f.documentoTecnico, archivo } : null;
+  const roles = new Set(Object.values(ROL_RPS));
+  return (await filasVista()).find((f) => f.actividad === actividad && roles.has(f.rol)) ?? null;
 }
 
-/** La ruta de un adjunto, leída de la BD por tarea y número: el navegador nunca
- *  manda una ruta. Solo responde por tareas de este workflow. */
-export async function rutaAdjunto(tarea: string, numero: 1 | 2): Promise<string | null> {
-  if (process.env.DATASOURCE !== "rps") return null;
-  const pool = await getPool();
-  const r = await pool
-    .request()
-    .input("tarea", sql.UniqueIdentifier, tarea)
-    .input("workflow", sql.NVarChar(100), WORKFLOW_SOLICITUDES)
-    .input("campo", sql.NVarChar(60), `Adjunto ${numero} comercial`)
-    .query<{ ruta: string | null }>(`
-      SELECT TOP 1 f.StringValue AS ruta
-        FROM dbo.BPMTask t WITH (NOLOCK)
-        JOIN dbo.BPMWorkflow w ON w.IDWorkflow = t.IDWorkflow
-        JOIN dbo.BPMDataFormTask d ON d.IDTask = t.IDTask
-        JOIN dbo.BPMDataFormField f ON f.IDDataFormTask = d.IDDataFormTask
-       WHERE t.IDTask = @tarea AND w.Description = @workflow AND f.Caption = @campo`);
-  return r.recordset[0]?.ruta?.trim() || null;
+/** La ruta y el nombre del documento del técnico de una solicitud. */
+export async function documentoTecnico(actividad: string): Promise<{ guardada: string; archivo: string } | null> {
+  const f = await filaDe(actividad);
+  const guardada = f?.documentoTecnico?.trim();
+  if (!guardada) return null;
+  const archivo = await nombreDocumento(guardada);
+  return archivo ? { guardada, archivo } : null;
+}
+
+/** La ruta de un adjunto del comercial, por actividad y número: el navegador
+ *  nunca manda una ruta. */
+export async function rutaAdjunto(actividad: string, numero: 1 | 2): Promise<string | null> {
+  const f = await filaDe(actividad);
+  return (numero === 1 ? f?.documento1 : f?.documento2)?.trim() || null;
 }

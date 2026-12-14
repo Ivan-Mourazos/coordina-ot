@@ -2,162 +2,157 @@ import { expect, test } from "vitest";
 import { segmentosEnShare } from "../historial";
 import {
   comoDocumentoRps,
-  encaja,
-  enriquecer,
-  extensionPorContenido,
   componerSolicitudes,
-  leerEtiqueta,
+  encaja,
+  estadoDe,
+  extensionPorContenido,
   nombreUsuario,
+  presupuestoDe,
   sinCoger,
-  type FilaCampo,
-  type FilaTarea,
+  tipoDe,
+  type FilaVista,
 } from "../solicitudes";
 
-const tarea = (cambios: Partial<FilaTarea>): FilaTarea => ({
-  tarea: "t1",
-  instancia: "i1",
+// Filas con la forma de TGM_WF_COORDINA (vista de David, 14/12/2026).
+const fila = (f: Partial<FilaVista>): FilaVista => ({
   rol: "OT",
-  etiqueta: "JACOBO - ASESORAMIENTO Y APOYO TECNICO - 044634 -PT26003761 -Ref. carruaje",
-  estadoEjecucion: "Started",
-  descripcion: "Formulario asignar trabajo a tecnico",
-  usuario: null,
-  creadaPor: "JACOBO",
-  cerradaPor: null,
-  creada: "2026-10-29T08:48:00.000Z",
-  cerrada: null,
-  ...cambios,
+  actividad: "130308",
+  comercial: "JACOBO",
+  descripcionActividad: "Solicitud ASESORAMIENTO Y APOYO TECNICO",
+  comentarioComercial: "Lona para el CARRUAJE de Pamilakan",
+  fechaCreacion: "2026-11-25T00:00:00.000Z",
+  documento1: null,
+  documento2: null,
+  actividadTecnico: null,
+  tecnico: null,
+  comentarioTecnico: null,
+  fechaRealizacion: null,
+  documentoTecnico: null,
+  idOportunidad: "6BF143FC-D205-4DAD-9616-4D46806FF8EF",
+  oportunidad: "044634",
+  descripcionOportunidad: "TOLDOS",
+  presupuesto: "PT26003761",
+  ...f,
 });
 
-test("lee la etiqueta de RPS, con y sin presupuesto", () => {
-  expect(leerEtiqueta("JACOBO - ASESORAMIENTO Y APOYO TECNICO - 044634 -PT26003761 -Ref. carruaje")).toEqual({
-    comercial: "JACOBO",
-    tipo: "ASESORAMIENTO Y APOYO TECNICO",
-    oportunidad: "044634",
-    presupuesto: "PT26003761",
-    texto: "Ref. carruaje",
-  });
-  expect(leerEtiqueta("LAUDINA - BOCETO GRÁFICO - 044524 - -Maristas")).toMatchObject({
-    oportunidad: "044524",
-    presupuesto: null,
-    texto: "Maristas",
-  });
+const RUTA = "\\\\192.168.0.128\\rps\\VENTAS\\OPORTUNIDADES\\";
+
+test("el estado sale de las actividades, como dijo David", () => {
+  expect(estadoDe({ actividadTecnico: null, fechaRealizacion: null })).toBe("sin_coger");
+  expect(estadoDe({ actividadTecnico: "  ", fechaRealizacion: null })).toBe("sin_coger");
+  expect(estadoDe({ actividadTecnico: "130347", fechaRealizacion: null })).toBe("cogida");
+  expect(estadoDe({ actividadTecnico: "130347", fechaRealizacion: "2026-12-11T00:00:00.000Z" })).toBe("terminada");
 });
 
-test("una etiqueta rara se conserva como texto", () => {
-  expect(leerEtiqueta("algo distinto")).toMatchObject({ oportunidad: null, texto: "algo distinto" });
-  expect(leerEtiqueta(null).texto).toBe("");
+test("el tipo se lee sin «Solicitud» delante, y la revisión se dice", () => {
+  expect(tipoDe("Solicitud BOCETO GRÁFICO")).toBe("BOCETO GRÁFICO");
+  expect(tipoDe("Revision solicitud BOCETO GRÁFICO")).toBe("REVISIÓN DE BOCETO GRÁFICO");
+  expect(tipoDe(null)).toBe("Solicitud");
+});
+
+test("el presupuesto: el de la oportunidad, o el PT que escriban", () => {
+  const sin = { presupuesto: null, comentarioComercial: null, comentarioTecnico: null };
+  expect(presupuestoDe({ ...sin, presupuesto: " PT26000001 " })).toBe("PT26000001");
+  expect(presupuestoDe({ ...sin, comentarioComercial: "pt26004150-3 MONSTERS HOUSE", comentarioTecnico: "PT26009999" })).toBe("PT26004150");
+  expect(presupuestoDe({ ...sin, comentarioTecnico: "PT25003251 h rivera MESON" })).toBe("PT25003251");
+  expect(presupuestoDe({ ...sin, comentarioComercial: "APT260041501 o PT2600 no valen" })).toBeNull();
 });
 
 test("los códigos de usuario se leen como nombres", () => {
   expect(nombreUsuario("IVAN.SANCHEZ")).toBe("Ivan Sanchez");
-  expect(nombreUsuario(null)).toBeNull();
+  expect(nombreUsuario("CARRON")).toBe("Carron");
+  expect(nombreUsuario("  ")).toBeNull();
 });
 
-test("sin usuario está sin coger, aunque el rol ya esté puesto", () => {
-  const [s] = componerSolicitudes([tarea({})], [], "OT");
-  expect(s.estado).toBe("sin_coger");
-  expect(s.tecnico).toBeNull();
-  expect(sinCoger([s])).toBe(1);
-});
-
-test("con usuario en la tarea de coger, ya la tiene alguien", () => {
-  const [s] = componerSolicitudes([tarea({ usuario: "IVAN.SANCHEZ" })], [], "OT");
-  expect(s).toMatchObject({ estado: "cogida", tecnico: "Ivan Sanchez" });
-});
-
-test("las tareas seguidas de RPS son una sola solicitud, con su historial", () => {
-  const tareas = [
-    tarea({ tarea: "a", descripcion: "Formulario pedir datos comercial", usuario: "JACOBO", cerradaPor: "JACOBO", creada: "2026-10-29T08:44:00.000Z", cerrada: "2026-10-29T00:00:00.000Z" }),
-    tarea({ tarea: "b", usuario: "IVAN.SANCHEZ", cerradaPor: "IVAN.SANCHEZ", cerrada: "2026-11-02T00:00:00.000Z" }),
-    tarea({ tarea: "c", descripcion: "Formulario tecnico, trabajo asignado", usuario: "IVAN.SANCHEZ", cerradaPor: "IVAN.SANCHEZ", creada: "2026-11-02T12:01:00.000Z", cerrada: "2026-11-02T00:00:00.000Z" }),
-    tarea({ tarea: "d", descripcion: "Aviso al comercial", usuario: "JACOBO", creada: "2026-11-02T12:01:30.000Z" }),
-    tarea({ tarea: "e", descripcion: "Navegar a actividad", usuario: "JESUS", creada: "2026-11-02T12:02:00.000Z" }),
-  ];
-  const campos: FilaCampo[] = [
-    { tarea: "b", campo: "Comentario comercial", valor: "Ref. 2-Wheel" },
-    { tarea: "c", campo: "Comentarios", valor: "Hablado por correo." },
-    { tarea: "b", campo: "Adjunto 1 comercial", valor: "\\\\192.168.0.128\\rps\\VENTAS\\OPORTUNIDADES\\ACTIVIDADES\\lona carruaje.pdf" },
-  ];
-  const lista = componerSolicitudes(tareas, campos, "OT");
-  expect(lista).toHaveLength(1);
-  expect(lista[0]).toMatchObject({
-    estado: "terminada",
-    tecnico: "Ivan Sanchez",
-    avisoPendiente: true,
-    comentario: "Ref. 2-Wheel",
-    respuesta: "Hablado por correo.",
-    comercial: "Jacobo",
-    oportunidad: "044634",
-  });
-  expect(lista[0].adjuntos).toEqual([{ tarea: "b", numero: 1, archivo: "lona carruaje.pdf" }]);
-  expect(lista[0].pasos).toHaveLength(4);
-});
-
-test("las solicitudes de la misma oportunidad se enlazan", () => {
-  const lista = componerSolicitudes(
+test("una fila de la vista es una solicitud entera", () => {
+  const [s] = componerSolicitudes(
     [
-      tarea({ instancia: "vieja", cerrada: "2026-11-02T00:00:00.000Z", usuario: "IVAN.SANCHEZ", cerradaPor: "IVAN.SANCHEZ" }),
-      tarea({ instancia: "nueva", tarea: "t2", creada: "2026-11-02T09:17:00.000Z" }),
+      fila({
+        actividadTecnico: "130347",
+        tecnico: "ANGEL",
+        comentarioTecnico: " Hablado por correo. ",
+        fechaRealizacion: "2026-12-11T00:00:00.000Z",
+        documento1: `${RUTA}ACTIVIDADES\\medidas.pdf`,
+        documento2: "  ",
+        documentoTecnico: `${RUTA}SOPORTE_COMERCIAL\\Propuesta`,
+      }),
     ],
-    [],
+    "OT",
+    () => "Propuesta.pdf",
+  );
+  expect(s).toEqual({
+    id: "130308",
+    rol: "OT",
+    comercial: "Jacobo",
+    tipo: "ASESORAMIENTO Y APOYO TECNICO",
+    oportunidad: "044634",
+    presupuesto: "PT26003761",
+    descripcion: "TOLDOS",
+    comentario: "Lona para el CARRUAJE de Pamilakan",
+    respuesta: "Hablado por correo.",
+    estado: "terminada",
+    tecnico: "Angel",
+    fecha: "2026-11-25T00:00:00.000Z",
+    fechaRealizacion: "2026-12-11T00:00:00.000Z",
+    actividadTecnico: "130347",
+    adjuntos: [{ numero: 1, archivo: "medidas.pdf" }],
+    documentoTecnico: { archivo: "Propuesta.pdf" },
+    relacionadas: [],
+  });
+});
+
+test("sin el nombre comprobado, el documento del técnico no se ofrece", () => {
+  const [s] = componerSolicitudes([fila({ documentoTecnico: `${RUTA}SOPORTE_COMERCIAL\\x` })], "OT", () => null);
+  expect(s.documentoTecnico).toBeNull();
+  const [t] = componerSolicitudes([fila({ documentoTecnico: `${RUTA}SOPORTE_COMERCIAL\\boceto.jpg` })], "OT");
+  expect(t.documentoTecnico).toEqual({ archivo: "boceto.jpg" });
+});
+
+test("cada sección ve su rol, pero enlaza con lo de la otra por la oportunidad", () => {
+  const filas = [
+    fila({ actividad: "1", rol: "OT", fechaCreacion: "2026-11-01T00:00:00.000Z" }),
+    fila({ actividad: "2", rol: "DISEÑO", descripcionActividad: "Solicitud BOCETO GRÁFICO", fechaCreacion: "2026-11-03T00:00:00.000Z", actividadTecnico: "9", tecnico: "CARRON" }),
+    fila({ actividad: "3", rol: "OT", idOportunidad: "otra", fechaCreacion: "2026-11-05T00:00:00.000Z" }),
+    fila({ actividad: "4", rol: "OT", idOportunidad: null, fechaCreacion: "2026-11-04T00:00:00.000Z" }),
+  ];
+  const ot = componerSolicitudes(filas, "OT");
+  expect(ot.map((s) => s.id)).toEqual(["3", "4", "1"]);
+  expect(ot[2].relacionadas).toEqual([
+    { id: "2", tipo: "BOCETO GRÁFICO", fecha: "2026-11-03T00:00:00.000Z", estado: "cogida", tecnico: "Carron" },
+  ]);
+  expect(ot[0].relacionadas).toEqual([]);
+  expect(ot[1].relacionadas).toEqual([]);
+  // El GUID de la oportunidad se compara sin mayúsculas, y no sale a la pantalla.
+  const mezcla = componerSolicitudes([fila({ actividad: "5" }), fila({ actividad: "6", idOportunidad: "6bf143fc-d205-4dad-9616-4d46806ff8ef" })], "OT");
+  expect(mezcla[0].relacionadas.map((r) => r.id)).toEqual(["5"]);
+  expect(mezcla[0]).not.toHaveProperty("idOportunidad");
+});
+
+test("el contador cuenta solo las sin coger", () => {
+  const s = componerSolicitudes(
+    [fila({ actividad: "1" }), fila({ actividad: "2", actividadTecnico: "7" }), fila({ actividad: "3", actividadTecnico: "8", fechaRealizacion: "2026-12-01T00:00:00.000Z" })],
     "OT",
   );
-  expect(lista.map((s) => s.id)).toEqual(["nueva", "vieja"]);
-  expect(lista[0].relacionadas).toMatchObject([{ id: "vieja", estado: "terminada", tecnico: "Ivan Sanchez" }]);
-});
-
-test("una ejecución cancelada no se queda sin coger", () => {
-  const [s] = componerSolicitudes([tarea({ estadoEjecucion: "Terminated" })], [], "OT");
-  expect(s.estado).toBe("terminada");
-});
-
-test("cada sección ve su rol, pero enlaza con lo de la otra", () => {
-  const lista = componerSolicitudes(
-    [tarea({ instancia: "ot" }), tarea({ instancia: "dg", tarea: "t2", rol: "DISEÑO" })],
-    [],
-    "OT",
-  );
-  expect(lista.map((s) => s.id)).toEqual(["ot"]);
-  expect(lista[0].relacionadas.map((r) => r.id)).toEqual(["dg"]);
-});
-
-test("sin tope: el histórico entero llega a la pantalla", () => {
-  const terminadas = Array.from({ length: 60 }, (_, i) =>
-    tarea({ instancia: `f${i}`, tarea: `f${i}`, estadoEjecucion: "Completed", cerrada: "2026-10-01T00:00:00.000Z" }),
-  );
-  expect(componerSolicitudes(terminadas, [], "OT")).toHaveLength(60);
+  expect(sinCoger(s)).toBe(1);
 });
 
 test("el buscador pide todas las palabras, sin tildes ni mayúsculas", () => {
-  const [s] = componerSolicitudes([tarea({})], [{ tarea: "t1", campo: "Comentario comercial", valor: "Lona para el CARRUAJE de Pamilakan" }], "OT");
+  const [s] = componerSolicitudes([fila({ documento1: `${RUTA}ACTIVIDADES\\Fachada Casa Pepe.jpg` })], "OT");
   expect(encaja(s, "carruaje pamilakan")).toBe(true);
   expect(encaja(s, "PT26003761")).toBe(true);
   expect(encaja(s, "jacobo")).toBe(true);
-  expect(encaja(s, "carruaje toldo")).toBe(false);
+  expect(encaja(s, "130308")).toBe(true);
+  expect(encaja(s, "casa pepe")).toBe(true);
+  expect(encaja(s, "asesoramiento tecnico")).toBe(true);
+  expect(encaja(s, "carruaje toldo boceto")).toBe(false);
   expect(encaja(s, "  ")).toBe(true);
 });
 
 test("la ruta de un adjunto entra por la misma puerta que los documentos", () => {
-  const ruta = "\\\\192.168.0.128\\rps\\VENTAS\\OPORTUNIDADES\\ACTIVIDADES\\carruajes.pdf";
+  const ruta = `${RUTA}ACTIVIDADES\\carruajes.pdf`;
   expect(segmentosEnShare(comoDocumentoRps(ruta))).toEqual(["VENTAS", "OPORTUNIDADES", "ACTIVIDADES", "carruajes.pdf"]);
   expect(segmentosEnShare(comoDocumentoRps("C:\\Windows\\win.ini"))).toBeNull();
   expect(segmentosEnShare(comoDocumentoRps("\\\\192.168.0.128\\rps\\..\\secreto.txt"))).toBeNull();
-});
-
-test("la vista añade la respuesta, la fecha y el documento del técnico", () => {
-  const [s] = componerSolicitudes([tarea({ usuario: "IVAN.SANCHEZ" })], [], "OT");
-  const vista = {
-    instancia: "I1",
-    actividadComercial: "129216",
-    actividadTecnico: "129311",
-    tecnico: "IVAN.SANCHEZ",
-    comentarioTecnico: "Hablado por correo.",
-    fechaRealizacion: "2026-11-02T00:00:00.000Z",
-    documentoTecnico: "ruta-en-rps",
-  };
-  const [r] = enriquecer([s], [vista], () => "x.pdf");
-  expect(r).toMatchObject({ actividad: "129216", respuesta: "Hablado por correo.", documentoTecnico: { archivo: "x.pdf" } });
-  expect(enriquecer([s], [], () => null)[0]).toBe(s);
 });
 
 test("la extensión de un documento sin ella sale de su contenido", () => {

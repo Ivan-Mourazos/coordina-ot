@@ -17,15 +17,16 @@ import { CargandoFilas } from "./Cargando";
 import { Select } from "./Select";
 
 // ─── Solicitudes de comerciales ──────────────────────────────────────────────
-// Una fila por solicitud, aunque en RPS sean varias tareas seguidas (ver
-// lib/solicitudes.ts). Solo lectura: se coge en RPS y aquí se ve al refrescar.
+// Una fila por actividad del comercial, de la vista de RPS (ver
+// lib/solicitudes.ts). Solo lectura: se coge y se contesta en RPS, y aquí se ve
+// al refrescar.
 //
 // Fila de una línea que se despliega, como Pendientes e Historial (comité,
 // 11/12/2026): eran tarjetas con todo abierto y en pantalla cabían una o dos.
 // La fila enseña el COMENTARIO del comercial y no la «descripción de la
 // oportunidad»: en RPS esa descripción es genérica («TOLDOS», «PTO VARIOS») y lo
 // que distingue un trabajo de otro va en el comentario. Sin columna de estado:
-// la pestaña elegida ya lo dice, y el color queda para el aviso sin leer.
+// la pestaña elegida ya lo dice.
 
 const REFRESCO_MS = 60_000;
 /** Las que se pintan de golpe: el histórico son cientos, y el resto llega con «Ver más». */
@@ -43,7 +44,7 @@ function documentosDe(s: Solicitud): DocumentoAbrible[] {
     descripcion: a.archivo,
     archivo: a.archivo,
     clase: "Adjunto del comercial",
-    url: `/api/solicitudes/adjunto/${a.tarea}/${a.numero}`,
+    url: `/api/solicitudes/adjunto/${s.id}/${a.numero}`,
   }));
   // Lo que subió el técnico, el primero: es el resultado de la solicitud.
   const delTecnico = s.documentoTecnico
@@ -91,7 +92,8 @@ function Detalle({ s, onAbrir }: { s: Solicitud; onAbrir: (documentos: Documento
     s.descripcion && `Oportunidad: ${s.descripcion}`,
     s.oportunidad && `Nº ${s.oportunidad}`,
     s.presupuesto && `Presupuesto ${s.presupuesto}`,
-    s.actividad && `Actividad ${s.actividad}`,
+    `Actividad ${s.id}`,
+    s.actividadTecnico && `del técnico ${s.actividadTecnico}`,
     `Pedida el ${fmt(s.fecha)}`,
     s.fechaRealizacion && `hecha el ${fmt(s.fechaRealizacion)}`,
   ].filter(Boolean);
@@ -104,10 +106,6 @@ function Detalle({ s, onAbrir }: { s: Solicitud; onAbrir: (documentos: Documento
           {s.comentario && <Texto rotulo={`Qué pide ${s.comercial}`}>{s.comentario}</Texto>}
           {s.respuesta && <Texto rotulo={s.tecnico ? `Respuesta de ${s.tecnico}` : "Respuesta del técnico"}>{s.respuesta}</Texto>}
         </div>
-      )}
-
-      {s.avisoPendiente && (
-        <p className="text-xs font-semibold text-amber-700 dark:text-amber-300">El comercial aún no ha leído el aviso.</p>
       )}
 
       {documentos.length > 0 && (
@@ -140,19 +138,6 @@ function Detalle({ s, onAbrir }: { s: Solicitud; onAbrir: (documentos: Documento
           </ul>
         </div>
       )}
-
-      <details className="text-xs">
-        <summary className="cursor-pointer font-semibold text-text-muted">Pasos en RPS</summary>
-        <ol className="mt-1.5 flex flex-col gap-0.5">
-          {s.pasos.map((p, i) => (
-            <li key={i} className="text-text">
-              <span className="tabular-nums text-text-muted">{fmt(p.fecha)}</span> · {p.texto}
-              {p.quien && <> · {p.quien}</>}
-              {p.abierto && <span className="text-text-muted"> · pendiente</span>}
-            </li>
-          ))}
-        </ol>
-      </details>
     </div>
   );
 }
@@ -192,11 +177,8 @@ function Fila({
           <span className="pointer-events-none min-w-0 truncate text-[13px] font-medium text-text">{pide}</span>
           <span className="pointer-events-none min-w-0 truncate text-xs text-text-muted">{comoFrase(s.tipo)}</span>
           <span className="pointer-events-none min-w-0 truncate text-xs text-text">{s.comercial}</span>
-          <span className="pointer-events-none flex min-w-0 items-baseline gap-1.5 text-xs">
-            <span className={`min-w-0 truncate ${s.tecnico ? "text-text" : "text-text-muted"}`}>{s.tecnico ?? "—"}</span>
-            {s.avisoPendiente && (
-              <span className="shrink-0 text-[11px] font-semibold text-amber-700 dark:text-amber-300">Sin leer</span>
-            )}
+          <span className={`pointer-events-none min-w-0 truncate text-xs ${s.tecnico ? "text-text" : "text-text-muted"}`}>
+            {s.tecnico ?? "—"}
           </span>
           <span className="pointer-events-none text-right text-xs tabular-nums text-text-muted">{fmt(s.fecha)}</span>
         </>

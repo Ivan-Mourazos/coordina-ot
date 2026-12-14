@@ -7,12 +7,12 @@ import { miniaturaCacheada, redimensionarImagen, renderizarPdf } from "@/lib/ser
 import { rutaAdjunto } from "@/lib/server/solicitudes-db";
 import { soloConSesion } from "@/lib/server/sesion";
 
-// ─── GET /api/solicitudes/adjunto/{tarea}/{1|2} ──────────────────────────────
+// ─── GET /api/solicitudes/adjunto/{actividad}/{1|2} ──────────────────────────
 // El fichero que el comercial adjuntó. Mismas defensas que los documentos del
-// pedido (/api/historial/[pedido]/documento): el navegador pide por tarea y
-// número, la ruta sale de la BD y solo se sirve lo que cuelga del share de RPS.
+// pedido (/api/historial/[pedido]/documento): el navegador pide por actividad y
+// número, la ruta sale de la vista y solo se sirve lo que cuelga del share de RPS.
 
-const GUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const ACTIVIDAD_RE = /^\d{1,12}$/;
 
 const RAIZ =
   process.platform === "win32"
@@ -26,19 +26,19 @@ export const dynamic = "force-dynamic";
 
 export async function GET(
   req: Request,
-  { params }: { params: Promise<{ tarea: string; numero: string }> },
+  { params }: { params: Promise<{ actividad: string; numero: string }> },
 ) {
   const corte = soloConSesion(req);
   if (corte) return corte;
 
-  const { tarea, numero } = await params;
-  if (!GUID_RE.test(tarea) || (numero !== "1" && numero !== "2")) {
+  const { actividad, numero } = await params;
+  if (!ACTIVIDAD_RE.test(actividad) || (numero !== "1" && numero !== "2")) {
     return new Response("Adjunto no válido", { status: 400 });
   }
 
   let guardada: string | null;
   try {
-    guardada = await rutaAdjunto(tarea, numero === "1" ? 1 : 2);
+    guardada = await rutaAdjunto(actividad, numero === "1" ? 1 : 2);
   } catch (e) {
     console.error("[solicitudes] adjunto: RPS falló:", (e as Error).message);
     return new Response("No se pudo consultar el adjunto", { status: 500 });

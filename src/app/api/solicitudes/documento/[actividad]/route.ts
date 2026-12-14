@@ -6,27 +6,27 @@ import { miniaturaCacheada, redimensionarImagen, renderizarPdf } from "@/lib/ser
 import { documentoTecnico, rutaLocal } from "@/lib/server/solicitudes-db";
 import { soloConSesion } from "@/lib/server/sesion";
 
-// ─── GET /api/solicitudes/documento/{instancia} ──────────────────────────────
+// ─── GET /api/solicitudes/documento/{actividad} ──────────────────────────────
 // El documento que subió el técnico, de la vista TGM_WF_COORDINA. El navegador
-// solo manda el identificador de la solicitud; la ruta sale de la vista y pasa
-// las mismas defensas que los adjuntos del comercial. El tipo sale del nombre
-// con la extensión ya puesta por su contenido (en RPS se guarda sin ella).
+// solo manda el código de la actividad del comercial; la ruta sale de la vista
+// y pasa las mismas defensas que los adjuntos del comercial. El tipo sale del
+// nombre, con la extensión puesta por su contenido si RPS la guardó sin ella.
 
-const GUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const ACTIVIDAD_RE = /^\d{1,12}$/;
 const CACHE_MINIATURAS = path.join(process.cwd(), ".next", "cache", "solicitudes-thumbs");
 
 export const dynamic = "force-dynamic";
 
-export async function GET(req: Request, { params }: { params: Promise<{ instancia: string }> }) {
+export async function GET(req: Request, { params }: { params: Promise<{ actividad: string }> }) {
   const corte = soloConSesion(req);
   if (corte) return corte;
 
-  const { instancia } = await params;
-  if (!GUID_RE.test(instancia)) return new Response("Solicitud no válida", { status: 400 });
+  const { actividad } = await params;
+  if (!ACTIVIDAD_RE.test(actividad)) return new Response("Solicitud no válida", { status: 400 });
 
   let doc;
   try {
-    doc = await documentoTecnico(instancia);
+    doc = await documentoTecnico(actividad);
   } catch (e) {
     console.error("[solicitudes] documento: RPS falló:", (e as Error).message);
     return new Response("No se pudo consultar el documento", { status: 500 });
