@@ -1,5 +1,5 @@
 import Database from "better-sqlite3";
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import path from "node:path";
 import { ESTADOS_OF, type CambioOF, type Overlay } from "./overlay";
 import { claveDeCausa, correccionDe, huellaNota, type InfoDevolucion } from "../devolucion";
@@ -9,6 +9,7 @@ import type { MovimientoRegistrado } from "../metricas";
 import { SECCION_POR_DEFECTO, seccionDeRecurso, type SeccionId } from "../secciones";
 import { condicionMetricasSeccionSql, seccionConocidaDeOperario, seccionDeOperario } from "./operarios";
 import { marcarCambioTablero } from "./cambios-tablero";
+import type { AccionRecorrido } from "../recorrido-historial";
 
 // ─── BD propia de CoordinaOT (SQLite) ────────────────────────────────────────
 // Guarda el estado del flujo de OT que RPS no conoce. Fichero único en
@@ -1452,6 +1453,87 @@ export function leerPasesMetricas(desde?: string, hasta?: string, seccion?: Secc
     } catch { /* apunte raro: el pase cuenta, sin OF que medir */ }
     return { at: f.at, motivo: "pasar_produccion", ofId: f.pedido, operarioId: f.operarioId, observacion: null, ofIds };
   });
+}
+
+/** Cronología de un pedido. Los apuntes antiguos de pase sin sección son de OT.
+ * La recuperación no guarda ni pedido ni sección: se reconoce por las tareas
+ * afectadas, incluidas las que aún aparecen en un pase antiguo del pedido. */
+export function leerAccionesRecorrido(
+  pedido: string,
+  seccion: SeccionId,
+  fuentes: { tareas: readonly string[]; otrasTareas: readonly string[]; ofs: readonly string[] },
+  conexion?: Database.Database,
+) {
+  const compartida = conexion ?? globalThis.__coordinaDb;
+  if (!compartida && !existsSync(DB_PATH)) return [];
+  const db = compartida ?? new Database(DB_PATH, { readonly: true, fileMustExist: true });
+  try {
+    const filas = db.prepare(`
+      WITH Log AS (
+        SELECT id, ts, operario_id, motivo, iif(json_valid(detalle), detalle, '{}') AS datos
+        FROM acciones_log
+        WHERE motivo IN ('completar', 'devolver_al_historial', 'recuperar_pedido',
+          'terminar_planteo', 'aprobar', 'aprobar_sin_revision', 'aprobar_corregida', 'devolver')
+      ), PasesPedido AS (
+        SELECT * FROM Log
+        WHERE motivo IN ('completar', 'devolver_al_historial')
+          AND json_extract(datos, '$.completarPedidoId') = @pedido
+      ), Pases AS (
+        SELECT * FROM PasesPedido
+        WHERE coalesce(json_extract(datos, '$.seccion'), 'ot') = @seccion
+      ), Tareas AS (
+        SELECT value AS ofId FROM json_each(@tareas)
+        UNION SELECT j.value FROM Pases p, json_each(p.datos, '$.ofIdsPedido') j WHERE j.type = 'text'
+      ), OtrasTareas AS (
+        SELECT value AS ofId FROM json_each(@otrasTareas)
+        UNION SELECT j.value FROM PasesPedido p, json_each(p.datos, '$.ofIdsPedido') j
+          WHERE j.type = 'text' AND coalesce(json_extract(p.datos, '$.seccion'), 'ot') <> @seccion
+      )
+      SELECT id, ts, operario_id AS operarioId, motivo, datos, NULL AS ofId, NULL AS observacion
+      FROM Pases
+      UNION ALL
+      SELECT l.id, l.ts, l.operario_id, l.motivo, NULL,
+        json_extract(l.datos, c.fullkey || '.ofId'), json_extract(l.datos, c.fullkey || '.observacion')
+      FROM Log l, json_each(l.datos, '$.cambiosOF') c
+      WHERE l.motivo NOT IN ('completar', 'devolver_al_historial') AND c.type = 'object'
+        AND (
+          json_extract(l.datos, c.fullkey || '.ofId') IN (SELECT ofId FROM Tareas)
+          OR (
+            json_extract(l.datos, c.fullkey || '.ofId') NOT IN (SELECT ofId FROM OtrasTareas)
+            AND substr(json_extract(l.datos, c.fullkey || '.ofId'), 1, instr(json_extract(l.datos, c.fullkey || '.ofId'), ':') - 1)
+              IN (SELECT value FROM json_each(@ofs))
+          )
+        )
+      ORDER BY ts, id
+    `).all({
+      pedido, seccion, tareas: JSON.stringify(fuentes.tareas), otrasTareas: JSON.stringify(fuentes.otrasTareas), ofs: JSON.stringify(fuentes.ofs),
+    }) as {
+      id: number; ts: string; operarioId: string | null; motivo: AccionRecorrido["motivo"];
+      datos: string | null; ofId: string | null; observacion: string | null;
+    }[];
+    const acciones = new Map<number, Pick<AccionRecorrido, "motivo" | "tareas"> & { ts: string; operarioId: string | null }>();
+    const propias = new Set(fuentes.tareas);
+    const tareasPorPase = new Map<number, AccionRecorrido["tareas"]>();
+    for (const f of filas) {
+      if (!f.datos) continue;
+      const { ofIdsPedido } = JSON.parse(f.datos) as { ofIdsPedido?: unknown };
+      if (!Array.isArray(ofIdsPedido)) continue;
+      const ids = ofIdsPedido.filter((ofId): ofId is string => typeof ofId === "string");
+      for (const id of ids) propias.add(id);
+      tareasPorPase.set(f.id, ids.map((ofId) => ({ ofId, observacion: null })));
+    }
+    for (const f of filas) {
+      if (f.ofId && !propias.has(f.ofId)
+        && (f.operarioId ? seccionDeOperario(f.operarioId) : SECCION_POR_DEFECTO) !== seccion) continue;
+      const accion = acciones.get(f.id) ?? { ts: f.ts, motivo: f.motivo, operarioId: f.operarioId, tareas: [] };
+      if (f.ofId) accion.tareas.push({ ofId: f.ofId, observacion: f.observacion });
+      accion.tareas.push(...(tareasPorPase.get(f.id) ?? []));
+      acciones.set(f.id, accion);
+    }
+    return [...acciones.values()];
+  } finally {
+    if (!compartida) db.close();
+  }
 }
 /** La fecha de salida de cada entrada del log, sellando las que no la tengan.
  *

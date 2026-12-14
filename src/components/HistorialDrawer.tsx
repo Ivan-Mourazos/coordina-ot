@@ -11,6 +11,7 @@ import {
   TITULO_BLOQUE,
 } from "./MarcoFicha";
 import { NotasPedido } from "./NotasPedido";
+import { RecorridoHistorial } from "./RecorridoHistorial";
 import { AvisoParteNuevo } from "./AvisoParteNuevo";
 import { AcentoBloque } from "./AcentoBloque";
 import { FasesSinFinalizar } from "./FasesSinFinalizar";
@@ -314,6 +315,7 @@ export function HistorialDrawer({
               {detalle?.scanCambiado && <AvisoParteNuevo key={`aviso:${pedido}`} pedido={pedido} />}
               <NoConformidadesPedido key={`nc:${pedido}`} pedido={pedido} onAbrirPedido={onAbrirPedidoPorCodigo} />
               <NotasPedido key={pedido} pedido={pedido} miId={miId} operarios={operarios} />
+              <RecorridoHistorial key={`recorrido:${pedido}:${seccion}`} pedido={pedido} seccion={seccion} />
 
               {/* Se cuentan los que se pueden ABRIR y no los que RPS trae: los
                   que no tienen fichero no salen en la lista, así que meterlos
