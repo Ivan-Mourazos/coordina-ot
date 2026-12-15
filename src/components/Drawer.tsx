@@ -355,6 +355,10 @@ export function Drawer({
   const confirmacionPedido = useConfirmacion((a) => onAccion(idsAConfirmar.current, a.id));
   const [eligiendoFichar, setEligiendoFichar] = useState(false);
   const [marcadasFichar, setMarcadasFichar] = useState<ReadonlySet<string>>(new Set());
+  // «Mandar a revisar varias…»: el mismo cuadro de casillas que «Fichar en
+  // varias…», para mandar solo unas OF del pedido (Iván, 15/12/2026).
+  const [eligiendoRevisar, setEligiendoRevisar] = useState(false);
+  const [marcadasRevisar, setMarcadasRevisar] = useState<ReadonlySet<string>>(new Set());
   // La de «Impreso» (Impresión Digital), aparte: no es una acción de OF que
   // pase por `onAccion`, sino aprobar y pasar el pedido entero. El pedido se
   // congela al pulsar, por lo mismo que `idsAConfirmar`.
@@ -662,6 +666,11 @@ export function Drawer({
   // "todos menos tú" que valga para el grupo. Con autores distintos cada OF se
   // manda desde su fila, que es donde se ve de quién es cada una.
   const autoresDe = (ofs: OF[]) => new Set(ofs.map((o) => o.autorId)).size;
+  // Las marcadas en «Mandar a revisar varias…», en el orden del pedido. Mismo
+  // límite que el botón del bloque: un solo revisor exige un solo autor (salvo
+  // en las secciones que revisan por pedido).
+  const elegidasRevisar = paraRevisar.filter((o) => marcadasRevisar.has(o.id));
+  const revisarVariasAutores = !porPedido && autoresDe(elegidasRevisar) > 1;
   // Las de planteo del pedido que NO entran en «Fichar» en bloque, con su
   // porqué: lo dice el `title` del botón y se apagan al pasar el ratón. Solo
   // cuando el botón existe —con todo fuera, no hay botón que explicar—.
@@ -930,6 +939,77 @@ export function Drawer({
               if (ids.length > 0) onFichar(ids, "plantear");
             }}
             onCancelar={() => setEligiendoFichar(false)}
+          />
+          <ConfirmDialog
+            abierto={eligiendoRevisar}
+            titulo={`Mandar a revisar OF de ${pedido.codigo}`}
+            ancho
+            textoConfirmar={elegidasRevisar.length > 1 ? `Elegir revisor para las ${elegidasRevisar.length}` : "Elegir revisor"}
+            confirmarDesactivado={elegidasRevisar.length === 0 || revisarVariasAutores}
+            mensaje={
+              <>
+                <p className="text-sm text-text">
+                  Marca las OF que das por planteadas: van todas al mismo revisor, que eliges después. Las demás siguen en planteo.
+                </p>
+                <section className="mt-4 rounded-2xl bg-[var(--recuadro)] p-3">
+                  <h4 className="mb-1 text-[11px] font-semibold text-text-muted">Qué OF pasan a revisión</h4>
+                  <div className="mb-2 flex items-center gap-3 text-[11px]">
+                    <span className="text-text-muted">{elegidasRevisar.length} de {paraRevisar.length} marcadas</span>
+                    <span className="ml-auto flex gap-1">
+                      <button type="button" className="chip-3d rounded-full px-2.5 py-0.5 font-semibold text-text disabled:opacity-40" disabled={elegidasRevisar.length === paraRevisar.length} onClick={() => setMarcadasRevisar(new Set(paraRevisar.map((o) => o.id)))}>
+                        Marcar todas
+                      </button>
+                      <button type="button" className="chip-3d rounded-full px-2.5 py-0.5 font-semibold text-text disabled:opacity-40" disabled={elegidasRevisar.length === 0} onClick={() => setMarcadasRevisar(new Set())}>
+                        Ninguna
+                      </button>
+                    </span>
+                  </div>
+                  <div className="-mx-1 flex max-h-[55vh] flex-col gap-2 overflow-y-auto p-1">
+                    {paraRevisar.map((o) => {
+                      const laFicho = fichandoYo.some((f) => f.id === o.id);
+                      const autor = o.autorId && o.autorId !== miId ? (opById(o.autorId)?.nombre ?? "otra persona") : null;
+                      return (
+                        <CasillaFila
+                          key={o.id}
+                          marcada={marcadasRevisar.has(o.id)}
+                          onCambiar={(marcar) =>
+                            setMarcadasRevisar((prev) => {
+                              const m = new Set(prev);
+                              if (marcar) m.add(o.id);
+                              else m.delete(o.id);
+                              return m;
+                            })
+                          }
+                        >
+                          <span className="flex min-w-0 items-baseline gap-1.5">
+                            <b className="shrink-0 font-semibold">{o.codigo}</b>
+                            {o.descripcion && <span className="truncate text-text-muted">{o.descripcion}</span>}
+                          </span>
+                          {laFicho && <span className="mt-0.5 block">La estás fichando: se pausa al mandarla</span>}
+                          {autor && <span className="mt-0.5 block">De {autor}</span>}
+                        </CasillaFila>
+                      );
+                    })}
+                  </div>
+                  {revisarVariasAutores && (
+                    <p className="mt-2 text-[11px] font-semibold text-red-600">
+                      Las marcadas son de personas distintas: no pueden ir al mismo revisor. Mándalas por separado.
+                    </p>
+                  )}
+                </section>
+              </>
+            }
+            onConfirmar={() => {
+              const elegidas = elegidasRevisar;
+              setEligiendoRevisar(false);
+              if (elegidas.length === 0 || revisarVariasAutores) return;
+              // Las que corren en mi reloj se pausan antes, como hace el botón
+              // del bloque: no se manda a revisión con el reloj encima.
+              const aPausar = fichandoYo.filter((f) => elegidas.some((o) => o.id === f.id));
+              if (aPausar.length > 0) onDesficharVarias(aPausar.map((o) => o.id));
+              setPidiendoRevisorPedido(elegidas);
+            }}
+            onCancelar={() => setEligiendoRevisar(false)}
           />
           {confirmacionImpreso.dialogo}
         </>
@@ -1297,6 +1377,19 @@ export function Drawer({
                                 libresParaFichar.filter((o) => o.estado !== "aprobada" && esMiaOLibre(o)).map((o) => o.id),
                               ));
                               setEligiendoFichar(true);
+                            },
+                          },
+                        ]
+                      : []),
+                    ...(!soloLectura && !onImpreso && paraRevisar.length >= 2
+                      ? [
+                          {
+                            id: "revisar-varias",
+                            label: "Mandar a revisar varias…",
+                            title: "Eliges qué OF del pedido pasan a revisión; las demás siguen en planteo",
+                            onClick: () => {
+                              setMarcadasRevisar(new Set(paraRevisar.map((o) => o.id)));
+                              setEligiendoRevisar(true);
                             },
                           },
                         ]
