@@ -1473,7 +1473,11 @@ export function leerAccionesRecorrido(
         SELECT id, ts, operario_id, motivo, iif(json_valid(detalle), detalle, '{}') AS datos
         FROM acciones_log
         WHERE motivo IN ('completar', 'devolver_al_historial', 'recuperar_pedido',
-          'terminar_planteo', 'aprobar', 'aprobar_sin_revision', 'aprobar_corregida', 'devolver')
+          'terminar_planteo', 'aprobar', 'aprobar_sin_revision', 'aprobar_corregida', 'devolver',
+          -- Lo que abre o deshace un tramo de planteo o de revisión: con ellos
+          -- el recorrido sabe cuándo empezó cada uno (Iván, 14/12/2026).
+          'empezar_planteo', 'retomar', 'fichar', 'recuperar_planteo', 'recuperar_aprobada',
+          'reabrir', 'volver_a_plantear', 'cerrar_en_rps')
       ), PasesPedido AS (
         SELECT * FROM Log
         WHERE motivo IN ('completar', 'devolver_al_historial')
@@ -1489,11 +1493,12 @@ export function leerAccionesRecorrido(
         UNION SELECT j.value FROM PasesPedido p, json_each(p.datos, '$.ofIdsPedido') j
           WHERE j.type = 'text' AND coalesce(json_extract(p.datos, '$.seccion'), 'ot') <> @seccion
       )
-      SELECT id, ts, operario_id AS operarioId, motivo, datos, NULL AS ofId, NULL AS observacion
+      SELECT id, ts, operario_id AS operarioId, motivo, datos, NULL AS ofId, NULL AS observacion, NULL AS estado
       FROM Pases
       UNION ALL
       SELECT l.id, l.ts, l.operario_id, l.motivo, NULL,
-        json_extract(l.datos, c.fullkey || '.ofId'), json_extract(l.datos, c.fullkey || '.observacion')
+        json_extract(l.datos, c.fullkey || '.ofId'), json_extract(l.datos, c.fullkey || '.observacion'),
+        json_extract(l.datos, c.fullkey || '.estado')
       FROM Log l, json_each(l.datos, '$.cambiosOF') c
       WHERE l.motivo NOT IN ('completar', 'devolver_al_historial') AND c.type = 'object'
         AND (
@@ -1509,7 +1514,7 @@ export function leerAccionesRecorrido(
       pedido, seccion, tareas: JSON.stringify(fuentes.tareas), otrasTareas: JSON.stringify(fuentes.otrasTareas), ofs: JSON.stringify(fuentes.ofs),
     }) as {
       id: number; ts: string; operarioId: string | null; motivo: AccionRecorrido["motivo"];
-      datos: string | null; ofId: string | null; observacion: string | null;
+      datos: string | null; ofId: string | null; observacion: string | null; estado: string | null;
     }[];
     const acciones = new Map<number, Pick<AccionRecorrido, "motivo" | "tareas"> & { ts: string; operarioId: string | null }>();
     const propias = new Set(fuentes.tareas);
@@ -1526,7 +1531,7 @@ export function leerAccionesRecorrido(
       if (f.ofId && !propias.has(f.ofId)
         && (f.operarioId ? seccionDeOperario(f.operarioId) : SECCION_POR_DEFECTO) !== seccion) continue;
       const accion = acciones.get(f.id) ?? { ts: f.ts, motivo: f.motivo, operarioId: f.operarioId, tareas: [] };
-      if (f.ofId) accion.tareas.push({ ofId: f.ofId, observacion: f.observacion });
+      if (f.ofId) accion.tareas.push({ ofId: f.ofId, observacion: f.observacion, ...(f.estado ? { estado: f.estado } : {}) });
       accion.tareas.push(...(tareasPorPase.get(f.id) ?? []));
       acciones.set(f.id, accion);
     }

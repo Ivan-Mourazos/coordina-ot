@@ -39,6 +39,27 @@ test("SQLite lee el log por pedido y sección, ordena empates y conserva el pase
   }
 });
 
+test("SQLite trae los pasos que abren y deshacen tramos, con el estado en que queda la OF", () => {
+  const db = new Database(":memory:");
+  try {
+    db.exec("CREATE TABLE acciones_log (id INTEGER PRIMARY KEY, ts TEXT, operario_id TEXT, motivo TEXT, detalle TEXT)");
+    const insertar = db.prepare("INSERT INTO acciones_log (ts, operario_id, motivo, detalle) VALUES (?, ?, ?, ?)");
+    const log = (ts: string, motivo: string, estado?: string) =>
+      insertar.run(ts, "ivan", motivo, JSON.stringify({ cambiosOF: [{ ofId: "0234555:1", observacion: null, ...(estado ? { estado } : {}) }] }));
+    log("2026-12-09T08:25:00.000Z", "empezar_planteo", "en_curso");
+    log("2026-12-09T08:30:00.000Z", "fichar", "en_curso");
+    log("2026-12-09T08:34:23.603Z", "terminar_planteo", "por_revisar");
+    log("2026-12-09T09:23:48.816Z", "recuperar_planteo");
+    log("2026-12-09T11:41:28.266Z", "recuperar_aprobada", "en_curso");
+    log("2026-12-09T11:50:00.000Z", "asignar", "en_curso");
+    const acciones = leerAccionesRecorrido("AR.26.05884", "ot", { tareas: ["0234555:1"], otrasTareas: [], ofs: ["0234555"] }, db);
+    expect(acciones.map((a) => a.motivo)).toEqual(["empezar_planteo", "fichar", "terminar_planteo", "recuperar_planteo", "recuperar_aprobada"]);
+    expect(acciones.map((a) => a.tareas[0].estado)).toEqual(["en_curso", "en_curso", "por_revisar", undefined, "en_curso"]);
+  } finally {
+    db.close();
+  }
+});
+
 test("GET valida el código y sirve un recorrido mock con recuperación", async () => {
   vi.stubEnv("DATASOURCE", "mock");
   vi.stubEnv("COORDINA_LOGIN", "off");

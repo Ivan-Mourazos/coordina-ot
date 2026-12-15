@@ -53,7 +53,11 @@ describe("recorrido del pedido", () => {
     expect(r.veredicto?.texto).toBe("4 d tarde (meta 04/12)");
     expect(r.hoy).toBe(100);
     const planteado = r.filas.find((f) => f.fase === "Planteado")!;
-    expect(planteado.puntos[0]).toMatchObject({ tono: "devuelta", registros: [{ referencia: "A" }, { aviso: "Medidas" }] });
+    expect(planteado.puntos[0].tono).toBe("devuelta");
+    expect(planteado.grupos[0].registros).toEqual(expect.arrayContaining([
+      expect.objectContaining({ referencia: "B", tramo: "revision", texto: "devuelta por Iván", devuelta: true }),
+      expect.objectContaining({ referencia: "B", tramo: "nota", texto: "«Medidas»" }),
+    ]));
     const fabricado = r.filas.find((f) => f.fase === "Fabricado")!;
     expect(fabricado.tramos.map((t) => t.tono)).toEqual(["normal", "tarde"]);
     expect(fabricado.puntos.at(-1)).toMatchObject({ grande: true, tono: "tarde" });
@@ -70,10 +74,11 @@ describe("recorrido del pedido", () => {
     expect(r.filas.find((f) => f.fase === "Pasado")?.puntos.map((p) => [p.fecha, p.tono])).toEqual([
       [dia(3), "normal"], [dia(9), "recuperada"],
     ]);
-    expect(r.filas.find((f) => f.fase === "Planteado")).toMatchObject({
-      tramos: [{ vuelta: 2, tono: "recuperada" }],
+    const planteado = r.filas.find((f) => f.fase === "Planteado")!;
+    expect(planteado).toMatchObject({
       grupos: [{ numero: 1 }, { numero: 2, separador: "↺ Recuperado 07/12 por Iván · rectificar A" }],
     });
+    expect([...new Set(planteado.tramos.map((t) => t.vuelta))]).toEqual([1, 2]);
     expect(r.filas.find((f) => f.fase === "Entregado")?.puntos.at(-1)).toMatchObject({ grande: true, hueco: true });
     expect(r.veredicto?.texto).toBe("En plazo · 1 d antes");
   });
@@ -191,12 +196,15 @@ describe("recorrido del pedido", () => {
     expect(r.veredicto).toBeNull();
   });
 
-  test("los registros del mismo día y fila comparten punto, los de otra fecha quedan fuera del panel del punto", () => {
+  test("Planteado va OF a OF, un tramo por línea, y el punto del día los junta", () => {
     const h = simple();
     h.acciones.splice(1, 0, accion(2, "terminar_planteo", "B:05"), accion(3, "aprobar", "A:05"));
     const fila = calcularRecorrido(h, dia(10)).filas.find((f) => f.fase === "Planteado")!;
-    expect(fila.puntos.map((p) => p.registros.map((r) => r.referencia))).toEqual([["A", "B"], ["A"]]);
-    expect(fila.grupos[0].registros).toHaveLength(3);
+    expect(fila.grupos[0].registros.map((r) => [r.referencia, r.tramo, r.cuando, r.texto])).toEqual([
+      ["A", "planteo", "→ 02/12", "Iván"], ["A", "revision", "02/12 → 03/12", "aprobada por Iván"],
+      ["B", "planteo", "→ 02/12", "Iván"], ["B", "revision", "02/12 → 03/12", ""],
+    ]);
+    expect(fila.puntos.map((p) => p.registros.map((r) => r.referencia))).toEqual([["A", "A", "B", "B"]]);
   });
 
   test("pedido de 2023 anterior a CoordinaOT y sin CreationTimestamp", () => {
@@ -204,5 +212,74 @@ describe("recorrido del pedido", () => {
     const r = calcularRecorrido(h, dia(10));
     expect(r.filas.map((f) => f.fase)).toEqual(["Creado", "Pasado"]);
     expect(r.filas.map((f) => f.puntos[0].registros[0].texto)).toEqual(["Fecha del pedido en RPS", "Cierre de OT en RPS"]);
+  });
+});
+
+describe("Planteado en tramos de planteo y revisión", () => {
+  const paso = (d: number, hora: string, motivo: AccionRecorrido["motivo"], por: string, estado?: string, observacion: string | null = null): AccionRecorrido => ({
+    fecha: dia(d), hora, motivo, por, tareas: motivo === "completar" ? [] : [{ ofId: "0234555:1", observacion, ...(estado ? { estado } : {}) }],
+  });
+  const lineas = (h: HechosRecorrido, hoy = dia(14)) => {
+    const fila = calcularRecorrido(h, hoy).filas.find((f) => f.fase === "Planteado")!;
+    return { fila, texto: fila.grupos.flatMap((g) => g.registros).map((r) => [r.tramo, r.cuando, r.texto].filter(Boolean).join(" | ")) };
+  };
+
+  test("la OF 0234555 del 09/12: recuperar y volver a pasar al momento no cuenta (Iván, 14/12)", () => {
+    const h = vacio();
+    h.ofs = [{ of: "0234555", creada: dia(4) }];
+    h.acciones = [
+      paso(9, "09:25", "empezar_planteo", "Iván Sánchez", "en_curso"), paso(9, "09:34", "terminar_planteo", "Iván Sánchez", "por_revisar"),
+      paso(9, "10:23", "recuperar_planteo", "Iván Sánchez", "en_curso"), paso(9, "10:23", "terminar_planteo", "Iván Sánchez", "por_revisar"),
+      paso(9, "10:40", "fichar", "Ángel García", "en_revision"), paso(9, "11:03", "aprobar", "Ángel García", "aprobada"),
+      paso(9, "12:41", "recuperar_aprobada", "Iván Sánchez", "en_curso"), paso(9, "12:41", "terminar_planteo", "Iván Sánchez", "por_revisar"),
+      paso(9, "13:32", "aprobar", "Ángel García", "aprobada"), paso(9, "13:41", "completar", "Iván Sánchez"),
+    ];
+    const { fila, texto } = lineas(h);
+    expect(texto).toEqual([
+      "planteo | 09/12 09:25 → 09:34 | Iván Sánchez",
+      "revision | 09/12 09:34 → 11:03 | aprobada por Ángel García",
+      "nota | ↩ Reabierta para corregir el 09/12 12:41 por Iván Sánchez",
+      "revision | 09/12 12:41 → 13:32 | aprobada por Ángel García",
+    ]);
+    // Todo el mismo día: un punto con su fecha, sin barra.
+    expect(fila.tramos).toEqual([]);
+    expect(fila.puntos.map((p) => p.fecha)).toEqual([dia(9)]);
+    expect(fila.grupos[0]).toMatchObject({ desde: dia(9), hasta: dia(9) });
+    expect(fila.grupos[0].extra).toBeUndefined();
+  });
+
+  test("planteo de varios días con una devolución: barra del inicio al fin, partida en planteo y revisión", () => {
+    const h = vacio();
+    h.ofs = [{ of: "0234555", creada: dia(1) }];
+    h.acciones = [
+      paso(2, "09:10", "empezar_planteo", "Iván", "en_curso"), paso(3, "12:40", "terminar_planteo", "Iván", "por_revisar"),
+      paso(3, "13:00", "fichar", "Ángel", "en_revision"),
+      paso(4, "08:15", "devolver", "Ángel", "devuelta", "[2] Falta la cota del faldón"),
+      paso(4, "08:20", "retomar", "Iván", "en_curso"), paso(4, "11:05", "terminar_planteo", "Iván", "por_revisar"),
+      paso(5, "09:30", "aprobar", "Ángel", "aprobada"), paso(5, "10:00", "completar", "Iván"),
+    ];
+    const { fila, texto } = lineas(h);
+    expect(texto).toEqual([
+      "planteo | 02/12 09:10 → 03/12 12:40 | Iván",
+      "revision | 03/12 12:40 → 04/12 08:15 | devuelta por Ángel",
+      "nota | «Falta la cota del faldón»",
+      "planteo | 04/12 08:15 → 11:05 | Iván",
+      "revision | 04/12 11:05 → 05/12 09:30 | aprobada por Ángel",
+    ]);
+    expect(fila.grupos[0]).toMatchObject({ desde: dia(2), hasta: dia(5), extra: "2 planteos" });
+    expect(fila.grupos[0].subtitulo).toContain("2 planteos · 1 devolución");
+    expect(fila.tramos.map((t) => t.tono)).toEqual(["planteo", "revision", "planteo", "revision"]);
+    const fin = fila.tramos.at(-1)!;
+    expect(fila.tramos[0].x).toBeCloseTo(fila.grupos[0].x0!);
+    expect(fin.x + fin.ancho).toBeCloseTo(fila.grupos[0].x1!);
+  });
+
+  test("un planteo que sigue abierto llega hasta hoy", () => {
+    const h = vacio();
+    h.ofs = [{ of: "0234555", creada: dia(1) }];
+    h.acciones = [paso(8, "09:00", "recuperar_pedido", "Iván", "en_curso")];
+    const { fila, texto } = lineas(h, dia(11));
+    expect(texto).toEqual(["planteo | 08/12 09:00 → sigue | Iván"]);
+    expect(fila.grupos.at(-1)).toMatchObject({ desde: dia(8), hasta: dia(11) });
   });
 });

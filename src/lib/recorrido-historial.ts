@@ -3,10 +3,17 @@ import { ESTADO_INSTALADO, estadoInstalacion, resumenInstalacion, type AvisoInst
 
 export interface AccionRecorrido {
   fecha: string;
+  /** Hora de la oficina (HH:MM), para leer el tramo. */
+  hora?: string;
+  /** Instante exacto (ms): mide los tramos sin el redondeo del minuto. */
+  ms?: number;
   motivo: "terminar_planteo" | "aprobar" | "aprobar_sin_revision" | "aprobar_corregida" | "devolver" |
+    "empezar_planteo" | "retomar" | "fichar" | "recuperar_planteo" | "recuperar_aprobada" | "reabrir" |
+    "volver_a_plantear" | "cerrar_en_rps" |
     "completar" | "recuperar_pedido" | "devolver_al_historial";
   por: string | null;
-  tareas: { ofId: string; observacion: string | null }[];
+  /** `estado`: en el que queda la OF. Los apuntes sin él lo toman de la acción. */
+  tareas: { ofId: string; observacion: string | null; estado?: string }[];
 }
 
 export interface HechosRecorrido {
@@ -27,10 +34,17 @@ export interface HechosRecorrido {
 
 const FASES = ["Creado", "Planteado", "Pasado", "Fabricado", "Entregado", "Instalado"] as const;
 type Fase = typeof FASES[number];
-type Tono = "neutro" | "normal" | "tarde" | "devuelta" | "recuperada";
+type Tono = "neutro" | "normal" | "tarde" | "devuelta" | "recuperada" | "planteo" | "revision" | "vacio";
 
 export interface RegistroRecorrido {
   fecha: string | null;
+  /** Solo en Planteado: la línea es un tramo de planteo o de revisión, o una
+   *  nota (lo que dijo el revisor al devolver, o una reapertura). */
+  tramo?: "planteo" | "revision" | "nota";
+  /** El intervalo del tramo, ya escrito: «09/12 09:25 → 09:34». */
+  cuando?: string;
+  /** Nota de una reapertura: vuelta atrás tras aprobar. */
+  vuelve?: boolean;
   vuelta: number;
   referencia: string;
   texto: string;
@@ -61,7 +75,12 @@ export interface FilaRecorrido {
   titulo: string;
   resumen: string;
   estado?: string;
-  grupos: { numero: number; subtitulo: string; separador?: string; cancelacion?: string; registros: RegistroRecorrido[] }[];
+  /** `desde`/`hasta` y sus posiciones: los días que rotulan la barra (o el
+   *  punto, si coinciden). `extra` va tras la fecha final: «2 planteos». */
+  grupos: {
+    numero: number; subtitulo: string; separador?: string; cancelacion?: string; registros: RegistroRecorrido[];
+    desde?: string; hasta?: string; x0?: number; x1?: number; extra?: string;
+  }[];
   puntos: PuntoRecorrido[];
   tramos: { vuelta: number; x: number; ancho: number; tono: Tono }[];
 }
@@ -79,13 +98,144 @@ const textoRecuperacion = (accion: AccionRecorrido) => {
   return `↺ Recuperado ${diaRecorrido(accion.fecha)}${por(accion)}${ofs ? ` · rectificar ${ofs}` : ""}`;
 };
 
-const TEXTOS_PLANTEO = {
-  terminar_planteo: "Planteada",
-  aprobar: "Revisada y aprobada",
-  aprobar_sin_revision: "Aprobada sin revisión",
-  aprobar_corregida: "Corregida y aprobada",
-  devolver: "Devuelta",
-} as const;
+// ── Planteado: tramos de planteo y de revisión ─────────────────────────────
+// Iván, 14/12/2026: un apunte por acción repetía «Planteada» y no se leía.
+// Ahora cada OF es una sucesión de tramos (planteo → revisión → planteo…), con
+// su inicio y su fin. Cada apunte del log guarda el estado en que queda la
+// OF; los antiguos sin él lo toman de la acción.
+
+type Motivo = AccionRecorrido["motivo"];
+type Etapa = "planteo" | "revision";
+interface Instante { fecha: string; hora?: string; ms?: number }
+interface TramoPlanteo {
+  tipo: Etapa; of: string; vuelta: number;
+  /** null: el log no guarda cuándo empezó (planteos de antes del log). */
+  desde: Instante | null;
+  /** null: sigue abierto. */
+  hasta: Instante | null;
+  texto: string; aprobada?: boolean; devuelta?: boolean; nota?: string;
+}
+interface NotaPlanteo { tipo: "nota"; of: string; vuelta: number; en: Instante; texto: string }
+type LineaPlanteo = TramoPlanteo | NotaPlanteo;
+
+const ESTADO_TRAS: Partial<Record<Motivo, string>> = {
+  empezar_planteo: "en_curso", retomar: "en_curso", recuperar_planteo: "en_curso",
+  recuperar_aprobada: "en_curso", volver_a_plantear: "en_curso",
+  terminar_planteo: "por_revisar", reabrir: "en_revision", devolver: "devuelta",
+  aprobar: "aprobada", aprobar_sin_revision: "aprobada", aprobar_corregida: "aprobada", cerrar_en_rps: "aprobada",
+};
+// Devuelta cuenta como planteo: la OF está otra vez en manos de su autor.
+const ETAPA_DE: Partial<Record<string, Etapa>> = {
+  en_curso: "planteo", devuelta: "planteo", por_revisar: "revision", en_revision: "revision",
+};
+/** Lo que da por bueno un planteo sin pasar (otra vez) por revisión. */
+const CIERRA_PLANTEO: Partial<Record<Motivo, string>> = {
+  aprobar_sin_revision: "sin revisión", aprobar_corregida: "dada por corregida", cerrar_en_rps: "terminada en RPS",
+};
+const REABRE: Partial<Record<Motivo, string>> = {
+  recuperar_aprobada: "Reabierta para corregir", reabrir: "Revisión reabierta", volver_a_plantear: "Vuelta a plantear",
+};
+/** Menos de un minuto: recuperar y volver a pasar. No cuenta como tramo. */
+const TRAMO_MINIMO = 1;
+
+const minutos = (i: Instante) => {
+  if (i.ms !== undefined) return i.ms / 60_000;
+  const [h, m] = (i.hora ?? "00:00").split(":").map(Number);
+  return numeroDia(i.fecha) * 1440 + h * 60 + m;
+};
+const momento = (i: Instante) => `${diaRecorrido(i.fecha)}${i.hora ? ` ${i.hora}` : ""}`;
+function cuando({ desde, hasta }: TramoPlanteo) {
+  if (!hasta) return `${momento(desde!)} → sigue`;
+  if (!desde) return `→ ${momento(hasta)}`;
+  if (desde.fecha !== hasta.fecha) return `${momento(desde)} → ${momento(hasta)}`;
+  if (!desde.hora || !hasta.hora) return diaRecorrido(desde.fecha);
+  return `${momento(desde)} → ${hasta.hora}`;
+}
+
+function seguirPlanteo() {
+  const porOf = new Map<string, { abierto: TramoPlanteo | null; lineas: LineaPlanteo[] }>();
+  return {
+    paso(a: AccionRecorrido, vuelta: number) {
+      const en: Instante = { fecha: a.fecha, ...(a.hora ? { hora: a.hora } : {}), ...(a.ms !== undefined ? { ms: a.ms } : {}) };
+      for (const t of a.tareas) {
+        const estado = t.estado ?? ESTADO_TRAS[a.motivo];
+        if (!estado) continue;
+        const etapa = ETAPA_DE[estado] ?? null;
+        const of = ofDe(t.ofId);
+        const s = porOf.get(of) ?? { abierto: null, lineas: [] };
+        porOf.set(of, s);
+        if (s.abierto && s.abierto.tipo === etapa) continue;
+        const reabre = REABRE[a.motivo];
+        if (reabre && !s.abierto) s.lineas.push({ tipo: "nota", of, vuelta, en, texto: `↩ ${reabre} el ${momento(en)}${por(a)}` });
+        // Lo que cierra un tramo que el log no vio empezar.
+        let cerrado = s.abierto;
+        if (!cerrado) {
+          const tipo: Etapa | null = a.motivo === "terminar_planteo" || CIERRA_PLANTEO[a.motivo] ? "planteo"
+            : a.motivo === "aprobar" || a.motivo === "devolver" ? "revision" : null;
+          if (tipo) s.lineas.push(cerrado = { tipo, of, vuelta, desde: null, hasta: null, texto: "" });
+        }
+        if (cerrado) {
+          cerrado.hasta = en;
+          if (cerrado.tipo === "planteo") {
+            if (a.motivo === "terminar_planteo" || CIERRA_PLANTEO[a.motivo]) {
+              cerrado.texto = [a.por, CIERRA_PLANTEO[a.motivo]].filter(Boolean).join(" · ");
+            }
+            cerrado.aprobada = !!CIERRA_PLANTEO[a.motivo];
+          } else if (a.motivo === "aprobar") {
+            Object.assign(cerrado, { texto: `aprobada${por(a)}`, aprobada: true });
+          } else if (a.motivo === "devolver") {
+            Object.assign(cerrado, { texto: `devuelta${por(a)}`, devuelta: true, nota: leerDevolucion(t.observacion).nota || undefined });
+          } else if (a.motivo === "recuperar_planteo") cerrado.texto = `la recuperó${por(a)} antes de revisarla`;
+        }
+        // El planteo lleva a su autor (tras devolver, no a quien la devolvió); la
+        // revisión, a quien la cierra.
+        s.abierto = etapa ? { tipo: etapa, of, vuelta, desde: en, hasta: null, texto: etapa === "planteo" && a.motivo !== "devolver" ? a.por ?? "" : "" } : null;
+        if (s.abierto) s.lineas.push(s.abierto);
+      }
+    },
+    /** Al pasar o devolver el pedido al Historial no queda nada a medias. */
+    cerrar(a: AccionRecorrido) {
+      for (const s of porOf.values()) {
+        if (s.abierto) s.abierto.hasta = { fecha: a.fecha, ...(a.hora ? { hora: a.hora } : {}), ...(a.ms !== undefined ? { ms: a.ms } : {}) };
+        s.abierto = null;
+      }
+    },
+    /** Por OF: sin los tramos de menos de un minuto, y juntando los que quedan
+     *  pegados (recuperar y volver a pasar al momento es la misma revisión). */
+    lineas(): LineaPlanteo[][] {
+      return [...porOf.values()].map(({ lineas }) => {
+        const juntas: LineaPlanteo[] = [];
+        for (const l of lineas) {
+          if (l.tipo !== "nota" && l.desde && l.hasta && (l.desde.hora || l.desde.ms !== undefined)
+            && minutos(l.hasta) - minutos(l.desde) < TRAMO_MINIMO) continue;
+          const previa = juntas.at(-1);
+          if (previa && previa.tipo !== "nota" && l.tipo === previa.tipo && l.vuelta === previa.vuelta
+            && previa.hasta && l.desde && Math.abs(minutos(l.desde) - minutos(previa.hasta)) < TRAMO_MINIMO) {
+            Object.assign(previa, { hasta: l.hasta, texto: l.texto || previa.texto, aprobada: l.aprobada, devuelta: l.devuelta, nota: l.nota });
+          } else juntas.push(l);
+        }
+        return juntas;
+      });
+    },
+  };
+}
+
+/** Lo que pinta la barra: en cada momento manda el planteo si alguna OF se
+ *  está planteando; si no, la revisión. */
+function partesPlanteo(tramos: TramoPlanteo[], finAbierto: Instante) {
+  const intervalos = tramos.map((t) => ({ tipo: t.tipo, a: minutos(t.desde ?? t.hasta!), b: minutos(t.hasta ?? finAbierto) }));
+  const cortes = [...new Set(intervalos.flatMap((i) => [i.a, i.b]))].sort((x, y) => x - y);
+  const partes: { tono: Tono; dur: number }[] = [];
+  for (let i = 1; i < cortes.length; i++) {
+    const [a, b] = [cortes[i - 1], cortes[i]];
+    const activos = intervalos.filter((x) => x.a <= a && x.b >= b);
+    const tono: Tono = activos.some((x) => x.tipo === "planteo") ? "planteo" : activos.length ? "revision" : "vacio";
+    const previa = partes.at(-1);
+    if (previa?.tono === tono) previa.dur += b - a;
+    else partes.push({ tono, dur: b - a });
+  }
+  return partes;
+}
 
 export function calcularRecorrido(hechos: HechosRecorrido, hoy: string) {
   const metaFecha = hechos.comprometida ?? hechos.solicitada;
@@ -113,14 +263,17 @@ export function calcularRecorrido(hechos: HechosRecorrido, hoy: string) {
   const cambiosVuelta: { fecha: string; numero: number }[] = [];
   let actual = vueltas[0];
   let ultimaPasada = actual;
+  const planteo = seguirPlanteo();
   for (const a of hechos.acciones) {
     switch (a.motivo) {
       case "recuperar_pedido":
         actual = { numero: vueltas.length + 1, comienzo: a };
         vueltas.push(actual);
         cambiosVuelta.push({ fecha: a.fecha, numero: actual.numero });
+        planteo.paso(a, actual.numero);
         break;
       case "devolver_al_historial":
+        planteo.cerrar(a);
         if (actual !== ultimaPasada) {
           actual.cancelacion = a;
           actual = ultimaPasada;
@@ -131,6 +284,7 @@ export function calcularRecorrido(hechos: HechosRecorrido, hoy: string) {
         const incoherente = a.tareas.some((t) => anteriorAOf(a.fecha, ofDe(t.ofId)));
         if (!incoherente && !pases.has(actual.numero)) pases.set(actual.numero, a.fecha);
         ultimaPasada = actual;
+        planteo.cerrar(a);
         poner("Pasado", {
           fecha: incoherente ? null : a.fecha, vuelta: actual.numero, referencia: listaOf(a),
           texto: "Pasado a Producción", por: a.por, completo: !incoherente,
@@ -139,19 +293,40 @@ export function calcularRecorrido(hechos: HechosRecorrido, hoy: string) {
         break;
       }
       default:
-        for (const tarea of a.tareas) {
-          const referencia = ofDe(tarea.ofId);
-          const incoherente = anteriorAOf(a.fecha, referencia);
-          poner("Planteado", {
-            fecha: incoherente ? null : a.fecha, vuelta: actual.numero, referencia,
-            texto: TEXTOS_PLANTEO[a.motivo], por: a.por, devuelta: a.motivo === "devolver",
-            completo: !incoherente && a.motivo !== "devolver",
-            aviso: [incoherente && `Fecha incoherente en RPS (${diaRecorrido(a.fecha)})`,
-              a.motivo === "devolver" && leerDevolucion(tarea.observacion).nota].filter(Boolean).join(" · ") || undefined,
-          });
-        }
+        planteo.paso(a, actual.numero);
     }
   }
+  // Una línea por tramo, OF a OF. La barra sale de los tramos con fecha
+  // coherente; el panel los enseña todos.
+  const tramosPorVuelta = new Map<number, TramoPlanteo[][]>();
+  for (const lineas of planteo.lineas()) {
+    const validos = new Map<number, TramoPlanteo[]>();
+    for (const l of lineas) {
+      if (l.tipo === "nota") {
+        poner("Planteado", { fecha: l.en.fecha, vuelta: l.vuelta, referencia: l.of, tramo: "nota", texto: l.texto, vuelve: true });
+        continue;
+      }
+      const inicio = (l.desde ?? l.hasta)!;
+      const incoherente = anteriorAOf((l.hasta ?? l.desde)!.fecha, l.of);
+      poner("Planteado", {
+        fecha: incoherente ? null : inicio.fecha, vuelta: l.vuelta, referencia: l.of, tramo: l.tipo, cuando: cuando(l),
+        texto: l.texto || (l.hasta ? "" : l.tipo === "planteo" ? "planteando" : "en revisión"),
+        devuelta: l.devuelta, completo: !incoherente && !!l.aprobada,
+        aviso: incoherente ? `Fecha incoherente en RPS (${diaRecorrido((l.hasta ?? inicio).fecha)})` : undefined,
+      });
+      if (l.nota) poner("Planteado", { fecha: incoherente ? null : inicio.fecha, vuelta: l.vuelta, referencia: l.of, tramo: "nota", texto: `«${l.nota}»` });
+      if (!incoherente) validos.set(l.vuelta, [...validos.get(l.vuelta) ?? [], l]);
+    }
+    for (const [vuelta, tramos] of validos) tramosPorVuelta.set(vuelta, [...tramosPorVuelta.get(vuelta) ?? [], tramos]);
+  }
+  const finAbierto: Instante = { fecha: hoy, hora: "12:00" };
+  const rangosPlanteo = new Map([...tramosPorVuelta].map(([vuelta, porOf]) => {
+    const tramos = porOf.flat();
+    const diasTramo = tramos.flatMap((t) => [(t.desde ?? t.hasta)!.fecha, (t.hasta ?? finAbierto).fecha]).sort();
+    const planteos = Math.max(...porOf.map((ts) => ts.filter((t) => t.tipo === "planteo").length));
+    const devoluciones = tramos.filter((t) => t.devuelta).length;
+    return [vuelta, { desde: diasTramo[0], hasta: diasTramo.at(-1)!, partes: partesPlanteo(tramos, finAbierto), planteos, devoluciones }];
+  }));
   if (!registros.get("Pasado")!.some((r) => r.vuelta === 1) && hechos.cierreOT) {
     const candidato = hechos.cierreOT;
     // RPS puede reflejar el cierre de un replanteo posterior.
@@ -299,6 +474,8 @@ export function calcularRecorrido(hechos: HechosRecorrido, hoy: string) {
   const actividad = [...new Set([
     ...[...registros.values()].flatMap((rr) => rr.flatMap((r) => r.fecha ? [r.fecha] : [])),
     ...referenciasVuelta.flatMap((v) => [v.fecha, vueltas[v.numero - 1].cancelacion?.fecha ?? v.fecha]),
+    // Un tramo de revisión puede acabar otro día que su última línea.
+    ...[...rangosPlanteo.values()].flatMap((r) => r.hasta === hoy ? [] : [r.hasta]),
   ])].sort();
   const escala = [...actividad, ...(metaFecha ? [metaFecha] : []), ...(abierta ? [hoy] : [])].sort();
   const inicio = escala[0] ?? hoy;
@@ -318,26 +495,49 @@ export function calcularRecorrido(hechos: HechosRecorrido, hoy: string) {
     const tramos: FilaRecorrido["tramos"] = [];
     const grupos: FilaRecorrido["grupos"] = [];
     for (const v of vueltas) {
-      const grupo = rr.filter((r) => r.vuelta === v.numero).sort((a, b) => (a.fecha ?? "9999").localeCompare(b.fecha ?? "9999"));
+      // Planteado va OF a OF y en orden de tramos: no se reordena por fecha.
+      const grupo = rr.filter((r) => r.vuelta === v.numero);
+      if (fase !== "Planteado") grupo.sort((a, b) => (a.fecha ?? "9999").localeCompare(b.fecha ?? "9999"));
       if (!grupo.length) continue;
-      const fechas = grupo.flatMap((r) => r.fecha ? [r.fecha] : []);
-      const desde = fechas[0];
-      const hasta = fechas.at(-1);
+      const fechas = grupo.flatMap((r) => r.fecha ? [r.fecha] : []).sort();
+      const rango = fase === "Planteado" ? rangosPlanteo.get(v.numero) : undefined;
+      const desde = rango?.desde ?? fechas[0];
+      const hasta = rango ? rango.hasta > fin ? fin : rango.hasta : fechas.at(-1);
       const ref = referenciasVuelta[v.numero - 2];
       const periodo = desde && hasta
         ? ` · ${diaRecorrido(desde)}${desde === hasta ? "" : ` → ${diaRecorrido(hasta)} (${dias(desde, hasta)} d)`}`
         : "";
       const plazo = hasta && metaFecha && v.numero === 1 && fase !== "Creado"
         ? hasta > metaFecha ? ` · +${dias(metaFecha, hasta)} d sobre la meta` : " · en meta" : "";
+      const cuentas = rango ? [
+        rango.planteos > 1 && `${rango.planteos} planteos`,
+        rango.devoluciones && `${rango.devoluciones} ${rango.devoluciones === 1 ? "devolución" : "devoluciones"}`,
+      ].filter(Boolean).join(" · ") : "";
       grupos.push({
-        numero: v.numero, subtitulo: `${v.numero}.ª vuelta${periodo}${plazo}`,
+        numero: v.numero, subtitulo: `${v.numero}.ª vuelta${periodo}${plazo}${cuentas ? ` · ${cuentas}` : ""}`,
         separador: ref?.texto, cancelacion: ref?.cancelacion, registros: grupo,
+        ...(desde && hasta ? { desde, hasta, x0: pos(desde), x1: pos(hasta) } : {}),
+        ...(rango && rango.planteos > 1 ? { extra: `${rango.planteos} planteos` } : {}),
       });
       if (desde && hasta && desde < hasta) {
         intervalosConTramo.push({ desde, hasta });
         const parte = (a: string, b: string, color: Tono) =>
           tramos.push({ vuelta: v.numero, x: pos(a), ancho: pos(b) - pos(a), tono: color });
-        if (v.numero === 1 && fase !== "Creado" && metaFecha && desde <= metaFecha && metaFecha < hasta) {
+        if (rango) {
+          // Planteo y revisión a escala de su duración real dentro de la barra,
+          // con un mínimo para que un planteo de minutos se siga viendo.
+          const total = rango.partes.reduce((n, p) => n + p.dur, 0);
+          const partes = rango.partes.length ? rango.partes : [{ tono: "planteo" as Tono, dur: 1 }];
+          const pesos = partes.map((p) => p.tono === "vacio" ? p.dur : Math.max(p.dur, total * 0.06));
+          const suma = pesos.reduce((n, p) => n + p, 0);
+          let x = pos(desde);
+          const anchoBarra = pos(hasta) - x;
+          partes.forEach((p, i) => {
+            const ancho = pesos[i] / suma * anchoBarra;
+            tramos.push({ vuelta: v.numero, x, ancho, tono: p.tono });
+            x += ancho;
+          });
+        } else if (v.numero === 1 && fase !== "Creado" && metaFecha && desde <= metaFecha && metaFecha < hasta) {
           if (desde < metaFecha) parte(desde, metaFecha, tono(fase, v.numero, desde));
           parte(metaFecha, hasta, "tarde");
         } else parte(desde, hasta, tono(fase, v.numero, hasta));
@@ -366,8 +566,8 @@ export function calcularRecorrido(hechos: HechosRecorrido, hoy: string) {
     const unidad = fase === "Entregado" ? "albarán" : "OF";
     const cuenta = fase === "Entregado" ? entrega?.albaranes.length ?? 0
       : fase === "Pasado" || fase === "Instalado" ? 0 : refs.size;
-    const primero = puntos[0]?.fecha;
-    const ultimo = puntos.at(-1)?.fecha;
+    const primero = grupos.flatMap((g) => g.desde ? [g.desde] : []).sort()[0];
+    const ultimo = grupos.flatMap((g) => g.hasta ? [g.hasta] : []).sort().at(-1);
     filas.push({
       fase, titulo: `${fase}${cuenta ? ` (${cuenta} ${cuenta > 1 && unidad === "albarán" ? "albaranes" : unidad})` : ""}`,
       resumen: [primero && ultimo ? [diaRecorrido(primero), ...(ultimo !== primero ? [diaRecorrido(ultimo)] : [])].join("–") : "",

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { Fragment, useEffect, useId, useRef, useState } from "react";
 import { hoyEnOficina } from "@/lib/consulta";
 import { repartirEtiquetasPx } from "@/lib/linea-tiempo";
 import {
@@ -17,12 +17,51 @@ const COLOR = {
   tarde: "var(--tramo-fuera)",
   devuelta: "var(--tramo-ajustado)",
   recuperada: "var(--tramo-trabajo)",
+  // Los colores de fase de los aros de cada compañero.
+  planteo: "var(--fase-planteando-relleno)",
+  revision: "var(--fase-revision-relleno)",
+  vacio: "transparent",
 };
+const ALTO_FILA = 20;
+const ETAPA = { planteo: "Planteo", revision: "Revisión" };
 const FOCO = "cursor-pointer rounded-sm focus-visible:outline-2 focus-visible:outline-[var(--hero-anillo)]";
 const pct = (x: number) => `${x}%`;
 type Recorrido = ReturnType<typeof calcularRecorrido>;
 
+/** Planteado: una línea por tramo, «Planteo · 09:25 → 09:34 · Iván». */
+function RegistrosPlanteo({ registros }: { registros: RegistroRecorrido[] }) {
+  const variasOf = new Set(registros.map((r) => r.referencia)).size > 1;
+  return (
+    <ul className="divide-y divide-border text-[11px] leading-4 text-text">
+      {registros.map((r, i) => (
+        <Fragment key={i}>
+          {variasOf && r.referencia !== registros[i - 1]?.referencia && (
+            <li className="pb-0.5 pt-1.5 text-[10px] font-semibold text-text-muted">OF {r.referencia}</li>
+          )}
+          {r.tramo === "nota" || !r.tramo ? (
+            <li className="py-1 pl-[4.5rem] text-[10.5px]"
+              style={{ color: r.vuelve ? COLOR.recuperada : "var(--text-muted)" }}>{r.texto}</li>
+          ) : (
+            <li className="grid grid-cols-[4rem_10.5rem_1fr] items-baseline gap-x-2 py-1">
+              <span className="flex items-center gap-1.5 font-semibold">
+                <span aria-hidden="true" className="inline-block size-2 rounded-[2px]" style={{ background: COLOR[r.tramo] }} />
+                {ETAPA[r.tramo]}
+              </span>
+              <span className="whitespace-nowrap tabular-nums text-text-muted">{r.cuando}</span>
+              <span>
+                <span style={r.devuelta ? { color: COLOR.devuelta } : undefined}>{r.texto}</span>
+                {r.aviso && <span className="ml-2 text-text-muted">{r.aviso}</span>}
+              </span>
+            </li>
+          )}
+        </Fragment>
+      ))}
+    </ul>
+  );
+}
+
 function Registros({ registros }: { registros: RegistroRecorrido[] }) {
+  if (registros.some((r) => r.tramo)) return <RegistrosPlanteo registros={registros} />;
   return (
     <ul className="divide-y divide-border text-[11px] leading-4 text-text">
       {registros.map((r, i) => (
@@ -63,7 +102,7 @@ function Punto({ punto, fase }: { punto: PuntoRecorrido; fase: string }) {
   return (
     <div className="absolute top-1/2 z-20 flex -translate-1/2 focus-within:z-30" style={{ left: pct(punto.x) }}>
       <PanelAlPasar
-        etiqueta={etiqueta} ancho={340}
+        etiqueta={etiqueta} ancho={400}
         claseBoton={`${FOCO} grid size-6 place-items-center`}
         contenido={<><CabeceraVentana titulo={fase} nota={fecha} /><Registros registros={punto.registros} /></>}
       >
@@ -83,42 +122,99 @@ function Punto({ punto, fase }: { punto: PuntoRecorrido; fase: string }) {
   );
 }
 
-function Fila({ fila }: { fila: FilaRecorrido }) {
+const anchoTexto = (texto: string) => texto.length * 5.6;
+
+function Rotulo({ lado, x, margen, fechas, extra }: { lado: "izq" | "der"; x: number; margen: number; fechas: string; extra?: string }) {
+  return (
+    <span
+      aria-hidden="true"
+      className="pointer-events-none absolute top-1/2 z-10 -translate-y-1/2 whitespace-nowrap text-[10px] leading-none tabular-nums text-text-muted"
+      style={lado === "der" ? { left: `calc(${pct(x)} + ${margen}px)` } : { right: `calc(${pct(100 - x)} + ${margen}px)` }}
+    >
+      <span className="font-semibold text-text">{fechas}</span>{extra && ` · ${extra}`}
+    </span>
+  );
+}
+
+/** Las fechas al lado de cada barra (inicio a la izquierda, fin a la derecha)
+ *  o del punto. Si no caben, se juntan en un lado; si pisan las de la vuelta
+ *  anterior, se omiten: siguen en el panel. */
+function Rotulos({ fila, ancho }: { fila: FilaRecorrido; ancho: number }) {
+  let ocupado = -Infinity;
+  return fila.grupos.flatMap((g) => {
+    if (!g.desde || !g.hasta || g.x0 === undefined || g.x1 === undefined) return [];
+    const barra = g.desde < g.hasta;
+    const margen = barra ? 5 : 7;
+    const ini = diaRecorrido(g.desde);
+    const fin = diaRecorrido(g.hasta);
+    const x0 = g.x0 / 100 * ancho;
+    const x1 = g.x1 / 100 * ancho;
+    const conExtra = (t: string) => anchoTexto(g.extra ? `${t} · ${g.extra}` : t);
+    const cabeDer = (t: string) => !ancho || x1 + margen + conExtra(t) <= ancho + 8;
+    const cabeIzq = (w: number) => !ancho || x0 - margen - w >= 0;
+    let piezas: { lado: "izq" | "der"; fechas: string; extra?: string; desde: number; hasta: number }[];
+    const der = (fechas: string) => ({ lado: "der" as const, fechas, extra: g.extra, desde: x1 + margen, hasta: x1 + margen + conExtra(fechas) });
+    const izq = (fechas: string, extra?: string) => {
+      const w = anchoTexto(extra ? `${fechas} · ${extra}` : fechas);
+      return { lado: "izq" as const, fechas, extra, desde: x0 - margen - w, hasta: x0 - margen };
+    };
+    if (!barra) piezas = [cabeDer(ini) || !cabeIzq(conExtra(ini)) ? der(ini) : izq(ini, g.extra)];
+    else if (cabeIzq(anchoTexto(ini)) && cabeDer(fin)) piezas = [izq(ini), der(fin)];
+    else if (cabeDer(`${ini} → ${fin}`) || !cabeIzq(conExtra(`${ini} → ${fin}`))) piezas = [der(`${ini} → ${fin}`)];
+    else piezas = [izq(`${ini} → ${fin}`, g.extra)];
+    if (ancho && Math.min(...piezas.map((p) => p.desde)) < ocupado + 4) return [];
+    ocupado = Math.max(ocupado, ...piezas.map((p) => p.hasta));
+    return piezas.map((p) => (
+      <Rotulo key={`${g.numero}-${p.lado}`} lado={p.lado} x={p.lado === "der" ? g.x1! : g.x0!} margen={margen} fechas={p.fechas} extra={p.extra} />
+    ));
+  });
+}
+
+function Fila({ fila, ancho }: { fila: FilaRecorrido; ancho: number }) {
   const panel = <PanelFase fila={fila} />;
-  // Los tramos que la meta parte en dos siguen teniendo un solo disparador.
+  // Una barra por vuelta: los tramos que la parten (planteo y revisión, o la
+  // meta) siguen teniendo un solo disparador.
   const bandas = new Map<number, FilaRecorrido["tramos"]>();
   for (const tramo of fila.tramos) bandas.set(tramo.vuelta, [...(bandas.get(tramo.vuelta) ?? []), tramo]);
+  // Dentro de una barra no hay puntos: la barra ya dice cuándo empieza y acaba.
+  const puntos = fila.puntos.filter((p) => !bandas.has(p.registros.at(-1)!.vuelta));
   return (
-    <div className="relative grid h-[17px] grid-cols-subgrid items-center [grid-column:1/-1]">
+    <div className="relative grid grid-cols-subgrid items-center [grid-column:1/-1]" style={{ height: ALTO_FILA }}>
       <PanelAlPasar
-        etiqueta={fila.titulo} contenido={panel} ancho={340}
-        claseBoton={`${FOCO} h-[17px] w-full text-left text-[11px] leading-none hover:bg-[var(--hero-relleno)]`}
+        etiqueta={fila.titulo} contenido={panel} ancho={400}
+        claseBoton={`${FOCO} w-full text-left text-[11px] leading-none hover:bg-[var(--hero-relleno)]`}
         claseContenedor="w-full"
       >
-        {fila.fase}
+        <span className="block leading-[20px]">{fila.fase}</span>
       </PanelAlPasar>
       <div className="relative h-full">
-        <span aria-hidden="true" className="absolute inset-x-0 top-1/2 border-t border-border" />
+        {/* El carril, como el de los aros de cada compañero: se ve la fila
+            aunque la fase esté vacía (Iván, 15/12/2026). */}
+        <span aria-hidden="true" className="absolute inset-x-0 top-1/2 h-1.5 -translate-y-1/2 rounded-full"
+          style={{ background: "var(--hero-relleno, var(--glass-highlight))" }} />
         {[...bandas].map(([vuelta, partes]) => {
           const x = partes[0].x;
           const ultima = partes.at(-1)!;
-          const ancho = ultima.x + ultima.ancho - x;
+          const largo = ultima.x + ultima.ancho - x;
           return (
-            <div key={vuelta} className="absolute inset-y-0 z-10" style={{ left: pct(x), width: pct(ancho) }}>
+            <div key={vuelta} className="group absolute inset-y-0 z-10" style={{ left: pct(x), width: pct(largo), minWidth: 6 }}>
               <PanelAlPasar
-                etiqueta={fila.titulo} contenido={panel} ancho={340}
+                etiqueta={fila.titulo} contenido={panel} ancho={400}
                 claseContenedor="h-full w-full"
-                claseBoton={`${FOCO} relative h-full w-full hover:bg-[var(--hero-relleno)]`}
+                claseBoton={`${FOCO} relative h-full w-full`}
               >
                 <span className="sr-only">{fila.fase}, {vuelta}.ª vuelta. Ver fase completa</span>
-                <span aria-hidden="true" className="absolute inset-x-0 top-1/2 flex h-1 -translate-y-1/2 overflow-hidden rounded-full">
+                {/* Tramos como los arcos del aro: remate redondo, un hueco entre
+                    ellos y, al pasar el ratón, engordan. */}
+                <span aria-hidden="true"
+                  className="absolute inset-x-0 top-1/2 flex h-1.5 -translate-y-1/2 gap-[3px] transition-[height] duration-100 group-hover:h-2.5">
                   {partes.map((t) => (
                     <span
                       key={t.x}
-                      className="h-full"
+                      className="h-full min-w-1.5 rounded-full"
                       style={{
-                        width: pct(t.ancho / ancho * 100),
-                        background: vuelta > 1
+                        flex: `${largo ? t.ancho / largo : 1} 1 0`,
+                        background: vuelta > 1 && t.tono !== "vacio"
                           ? `repeating-linear-gradient(135deg, ${COLOR[t.tono]} 0 2px, transparent 2px 4px)`
                           : COLOR[t.tono],
                       }}
@@ -129,7 +225,8 @@ function Fila({ fila }: { fila: FilaRecorrido }) {
             </div>
           );
         })}
-        {fila.puntos.map((p) => <Punto key={p.fecha} punto={p} fase={fila.fase} />)}
+        {puntos.map((p) => <Punto key={p.fecha} punto={p} fase={fila.fase} />)}
+        <Rotulos fila={fila} ancho={ancho} />
       </div>
     </div>
   );
@@ -227,13 +324,13 @@ function Gantt({ recorrido }: { recorrido: Recorrido }) {
             ))}
           </div>
         ))}
-        <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-full" style={{ height: recorrido.filas.length * 17 }}>
+        <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-full" style={{ height: recorrido.filas.length * ALTO_FILA }}>
           {referencias.map((r, i) => (
             <span key={i} className="absolute inset-y-0 z-[1] border-l border-dashed" style={{ left: pct(r.x), borderColor: r.color }} />
           ))}
         </div>
       </div>
-      {recorrido.filas.map((f) => <Fila key={f.fase} fila={f} />)}
+      {recorrido.filas.map((f) => <Fila key={f.fase} fila={f} ancho={ancho} />)}
       <div className="relative col-start-2 h-4 border-t border-border text-[10px] tabular-nums text-text-muted">
         {visibles.map((m, i) => (
           <div key={m.fecha}>

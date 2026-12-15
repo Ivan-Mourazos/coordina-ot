@@ -133,6 +133,7 @@ function desplazar(dia: string, dias: number) {
 }
 
 const DIA_OFICINA = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Madrid" });
+const HORA_OFICINA = new Intl.DateTimeFormat("es-ES", { timeZone: "Europe/Madrid", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 const nombres = new Map(OPERARIOS.map((o) => [o.id, o.nombre]));
 
 export async function leerRecorrido(pedido: string, seccion: SeccionId): Promise<HechosRecorrido> {
@@ -215,7 +216,9 @@ export async function leerRecorrido(pedido: string, seccion: SeccionId): Promise
       .flatMap(({ ts, operarioId, ...a }) => {
         const instante = new Date(ts);
         const dia = sanear(ts.length === 10 ? ts : Number.isFinite(instante.getTime()) ? DIA_OFICINA.format(instante) : null);
-        return dia ? [{ ...a, fecha: dia, por: operarioId ? nombres.get(operarioId) ?? operarioId : null }] : [];
+        // La hora parte el día en tramos de planteo y de revisión.
+        const hora = ts.length > 10 && Number.isFinite(instante.getTime()) ? HORA_OFICINA.format(instante) : undefined;
+        return dia ? [{ ...a, fecha: dia, ...(hora ? { hora, ms: instante.getTime() } : {}), por: operarioId ? nombres.get(operarioId) ?? operarioId : null }] : [];
       });
   } catch (e) {
     console.error("[recorrido] falló la lectura de acciones:", e);
@@ -268,17 +271,21 @@ function recorridoMock(pedido: string, hoy: string): HechosRecorrido {
   const dia = (d: number) => desplazar(hoy, d);
   const of1 = "0234621";
   const of2 = "0234622";
-  const accion = (d: number, motivo: AccionRecorrido["motivo"], por: string, of?: string, observacion: string | null = null): AccionRecorrido => ({
-    fecha: dia(d), motivo, por, tareas: of ? [{ ofId: `${of}:05`, observacion }] : [],
+  const accion = (d: number, hora: string, motivo: AccionRecorrido["motivo"], por: string, of?: string, observacion: string | null = null): AccionRecorrido => ({
+    fecha: dia(d), hora, motivo, por, tareas: of ? [{ ofId: `${of}:05`, observacion }] : [],
   });
   return {
     pedido, fechaPedido: dia(-25),
     ofs: [{ of: of1, creada: dia(-25) }, { of: of2, creada: dia(-22) }],
     acciones: [
-      accion(-21, "terminar_planteo", "Iván", of1), accion(-20, "devolver", "Jaime", of2, "Revisar las medidas"),
-      accion(-18, "aprobar_corregida", "Adrián", of2), accion(-17, "completar", "Iván"),
-      accion(-6, "recuperar_pedido", "Iván", of2), accion(-5, "terminar_planteo", "Adrián", of2),
-      accion(-4, "completar", "Iván"),
+      accion(-22, "09:10", "empezar_planteo", "Iván", of1), accion(-22, "10:05", "empezar_planteo", "Adrián", of2),
+      accion(-21, "12:40", "terminar_planteo", "Iván", of1), accion(-21, "13:15", "terminar_planteo", "Adrián", of2),
+      accion(-20, "08:15", "devolver", "Jaime", of2, "Revisar las medidas"), accion(-20, "09:00", "aprobar", "Jaime", of1),
+      accion(-19, "08:20", "retomar", "Adrián", of2), accion(-18, "11:05", "aprobar_corregida", "Adrián", of2),
+      accion(-17, "09:30", "completar", "Iván"),
+      accion(-6, "08:00", "recuperar_pedido", "Iván", of2), accion(-6, "08:30", "empezar_planteo", "Adrián", of2),
+      accion(-5, "10:00", "terminar_planteo", "Adrián", of2), accion(-5, "12:10", "aprobar", "Jaime", of2),
+      accion(-4, "09:00", "completar", "Iván"),
     ],
     cierreOT: null,
     fabricacion: [{ of: of1, fin: dia(-15), cerrada: true }, { of: of2, fin: dia(-2), cerrada: true }],
