@@ -22,6 +22,12 @@ import type { SeccionId } from "../secciones";
 // La vista no trae la oportunidad: sale de la actividad del comercial
 // (FACActivitySL.IDOportunity, en todas las de los últimos 180 días), y el
 // presupuesto, de la oportunidad. Medido el 14/12/2026: ~0,4 s desde 2025.
+//
+// Fuera las de oportunidad ganada (EstadoOportunidad 1 = Won; 0 Pending,
+// 2 Lost, 3 NotWonLost), terminadas o no. Lo pidió David el 15/12/2026: RPS
+// borra instancias y dejaba peticiones sin su respuesta en oportunidades que
+// ya eran pedido (ej. 034798). Iván eligió el filtro literal, aunque se lleve
+// también las terminadas de esas oportunidades.
 
 /** Un minuto de caché: lo piden a la vez la pestaña y su contador, y lo que se
  *  hace en RPS tiene que verse enseguida. */
@@ -65,7 +71,8 @@ async function consultar(): Promise<FilaVista[]> {
         FROM dbo.TGM_WF_COORDINA v
         LEFT JOIN dbo.FACActivitySL a ON a.CodCompany = '001' AND a.CodActivity = v.ActividadComercial
         LEFT JOIN dbo.FACOportunitySL o ON o.IDOportunity = a.IDOportunity
-       WHERE v.FechaCreacion >= @desde AND v.ActividadComercial IS NOT NULL`);
+       WHERE v.FechaCreacion >= @desde AND v.ActividadComercial IS NOT NULL
+         AND v.EstadoOportunidad <> 1`);
   return r.recordset.map((f) => ({
     ...f,
     actividad: f.actividad.trim(),
