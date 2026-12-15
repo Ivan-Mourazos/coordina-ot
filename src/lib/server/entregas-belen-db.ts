@@ -55,12 +55,12 @@ const JOINS = `
   LEFT JOIN dbo._FormaEntregaPedido fe ON fe.IDFormaEntregaPedido = lc.IDFormaEntrega
   LEFT JOIN dbo.CPRManufacturingOrderSituation sit ON sit.IDManufacturingOrderSituation = mo.IDMOSituation`;
 
-const SIN_ACABAR = `
+const sinAcabar = (tareaExtra = "") => `
     AND ISNULL(sit.CodSituation, '') NOT IN ('6', '7')
     AND (ped.CodOrder LIKE 'AR.%' OR ped.CodOrder LIKE 'SA.%' OR ped.CodOrder LIKE 'BE.%')
     AND EXISTS (
       SELECT 1 FROM dbo.CPRMOTask t
-      WHERE t.IDManufacturingOrder = mo.IDManufacturingOrder AND t.PercentProgress < 100
+      WHERE t.IDManufacturingOrder = mo.IDManufacturingOrder AND t.PercentProgress < 100${tareaExtra}
         AND ISNULL((SELECT TOP (1) e.idestadoof FROM dbo.tgm_estadosof_olanet e
                     WHERE e.orden = mo.CodManufacturingOrder AND e.fase = t.CodMOTask
                     ORDER BY e.fecha_cambio DESC), 0) <> 3
@@ -68,27 +68,48 @@ const SIN_ACABAR = `
           SELECT 1 FROM dbo._CPRMOTask_Custom cu
           JOIN dbo.MANMaintenanceWarning w ON w.IDMaintenanceWarning = cu.IDMaintenanceWarning
           WHERE cu.IDMOTask = t.IDMOTask AND w.IDMaintenanceWarningType IN (${Object.keys(TIPO_AVISO).map((k) => `'${k}'`).join(", ")})))`;
+const SIN_ACABAR = sinAcabar();
 
 const SQL = `${COLUMNAS}
   FROM dbo.FACOrderLineSL lin${JOINS}
   WHERE lin.CodCompany = '001' AND ped.CodCompany = '001' AND lin.PendingDelivery = 1${SIN_ACABAR}`;
+
+/** Albaranes de los últimos 90 días, por línea (como «Sin recoger»). */
+const CTE_ALBARANADAS = `
+  WITH albaranadas AS (
+    SELECT DISTINCT dl.IDOrderLine
+    FROM dbo.FACDeliveryNoteSL d
+    JOIN dbo.FACDeliveryNoteLineSL dl ON dl.IDDeliveryNote = d.IDDeliveryNote
+    WHERE d.CodCompany = '001' AND d.DeliveryNoteDate >= DATEADD(day, -90, CONVERT(date, GETDATE())))`;
 
 /** Forma de entrega «RECOGE EN NAVE» (`_FormaEntregaPedido`). */
 const RECOGE_EN_NAVE = "001-04";
 
 // DeliveredQuantity > 0: albaranada. Las cumplimentadas (cerradas sin
 // albarán) tienen 0 y siguen fuera.
-const SQL_RECOGE_ALBARANADAS = `
-  WITH albaranadas AS (
-    SELECT DISTINCT dl.IDOrderLine
-    FROM dbo.FACDeliveryNoteSL d
-    JOIN dbo.FACDeliveryNoteLineSL dl ON dl.IDDeliveryNote = d.IDDeliveryNote
-    WHERE d.CodCompany = '001' AND d.DeliveryNoteDate >= DATEADD(day, -90, CONVERT(date, GETDATE())))
+const SQL_RECOGE_ALBARANADAS = `${CTE_ALBARANADAS}
   ${COLUMNAS}, lin.IDOrderLine AS idLinea
   FROM albaranadas
   JOIN dbo.FACOrderLineSL lin ON lin.IDOrderLine = albaranadas.IDOrderLine${JOINS}
   WHERE lin.CodCompany = '001' AND ped.CodCompany = '001' AND lin.PendingDelivery = 0
     AND lin.DeliveredQuantity > 0 AND lc.IDFormaEntrega = '${RECOGE_EN_NAVE}'${SIN_ACABAR}`;
+
+// Albarán antes de fabricar, con cualquier otra forma de entrega (Belén,
+// 15/12/2026, AR.26.05771: albarán y salida de almacén el 10/12 con cortar,
+// soldar y costura sin hacer). Aquí la salida no sirve: también se hizo. Manda
+// la OF: si al taller le queda algo, la línea sigue en la lista. Solo Arzúa
+// (eligió Belén): en Santiago y Bergondo nadie cierra la tarea de la
+// delegación y saldrían las ya entregadas. «Materiales» no cuenta como trabajo
+// pendiente: queda abierta en OF ya servidas. Medido el 15/12/2026: 13 OF
+// (AR.26.05771 y las 12 de AR.26.05336), 0,9 s.
+const SQL_ALBARANADAS_SIN_FABRICAR = `${CTE_ALBARANADAS}
+  ${COLUMNAS}
+  FROM albaranadas
+  JOIN dbo.FACOrderLineSL lin ON lin.IDOrderLine = albaranadas.IDOrderLine${JOINS}
+  WHERE lin.CodCompany = '001' AND ped.CodCompany = '001' AND lin.PendingDelivery = 0
+    AND lin.DeliveredQuantity > 0 AND ISNULL(lc.IDFormaEntrega, '') <> '${RECOGE_EN_NAVE}'
+    AND ped.CodOrder LIKE 'AR.%'${sinAcabar(`
+        AND LTRIM(CAST(t.Description AS varchar(200))) NOT LIKE 'MATERIALES%'`)}`;
 
 /** Lo que ha salido del almacén por cada línea (`@l0`, `@l1`…). */
 const sqlSalidas = (n: number) => `
@@ -158,11 +179,12 @@ export async function leerEntregasBelen(): Promise<PedidoEntregaBelen[]> {
     );
   }
   const pool = await getPool();
-  const [pendientes, recoge] = await Promise.all([
+  const [pendientes, recoge, sinFabricar] = await Promise.all([
     pool.request().query<FilaRps>(SQL),
     pool.request().query<FilaRps & { idLinea: string }>(SQL_RECOGE_ALBARANADAS),
+    pool.request().query<FilaRps>(SQL_ALBARANADAS_SIN_FABRICAR),
   ]);
-  return [...pendientes.recordset, ...(await sinRecoger(pool, recoge.recordset))].map(aEntrega);
+  return [...pendientes.recordset, ...(await sinRecoger(pool, recoge.recordset)), ...sinFabricar.recordset].map(aEntrega);
 }
 
 /** Las líneas de recoge en nave a las que aún les falta salir del almacén. */

@@ -41,7 +41,7 @@ test("recoge en nave albaranado pero sin salir del almacén sigue pendiente", as
   const inputs: unknown[][] = [];
   const query = vi.fn().mockImplementation(async (q: string) => {
     if (q.includes("STKWarehouseMovement")) return { recordset: [{ idLinea: "L2", salida: 2 }, { idLinea: "L3", salida: 1 }] };
-    if (q.includes("PendingDelivery = 0")) return { recordset: [fila("AR.26.05874", "L1", 1), fila("AR.26.05622", "L2", 2), fila("AR.26.09999", "L3", 3)] };
+    if (q.includes("IDFormaEntrega = '001-04'")) return { recordset: [fila("AR.26.05874", "L1", 1), fila("AR.26.05622", "L2", 2), fila("AR.26.09999", "L3", 3)] };
     return { recordset: [] };
   });
   const request = () => ({ query, input: (...a: unknown[]) => { inputs.push(a); } });
@@ -49,12 +49,32 @@ test("recoge en nave albaranado pero sin salir del almacén sigue pendiente", as
   const filas = await leerEntregasBelen();
   // L1 no ha salido; L2 salió entera; L3 salió a medias (1 de 3).
   expect(filas.map((f) => f.codigo)).toEqual(["AR.26.05874", "AR.26.09999"]);
-  const sqlRecoge = query.mock.calls.map((c) => c[0] as string).find((q) => q.includes("PendingDelivery = 0"))!;
+  const sqlRecoge = query.mock.calls.map((c) => c[0] as string).find((q) => q.includes("IDFormaEntrega = '001-04'"))!;
   expect(sqlRecoge).toMatch(/IDFormaEntrega = '001-04'/);
   expect(sqlRecoge).toMatch(/DeliveredQuantity > 0/);
   // Los ids de línea van tipados como varchar: sin tipo, nvarchar anula el índice.
   expect(inputs.length).toBe(3);
   expect(inputs.every((a) => a.length === 3)).toBe(true);
+});
+
+// Belén, 15/12/2026: AR.26.05771 (enviar por transporte) tenía albarán y
+// salida de almacén del 10/12 con cortar, soldar y costura sin hacer.
+test("albaranado sin fabricar sigue pendiente con cualquier forma de entrega, solo en Arzúa", async () => {
+  vi.stubEnv("DATASOURCE", "rps");
+  const query = vi.fn().mockImplementation(async (q: string) => q.includes("<> '001-04'") ? { recordset: [{
+    codigo: "AR.26.05771", of: "0234380", cliente: "JOSE PORTASOVA, S.L.", prioridad: 2, cantidad: 1, articulo: "LONA",
+    articuloDescripcion: null, formaEntrega: "ENVIAR POR TRANSPORTE", rotulacion: null,
+    fSol: new Date("2026-12-17T00:00:00Z"), cantidadOF: 1, subidas: null,
+  }] } : { recordset: [] });
+  getPool.mockResolvedValue({ request: () => ({ query, input: vi.fn() }) } as unknown as sql.ConnectionPool);
+  expect((await leerEntregasBelen()).map((f) => [f.codigo, f.fechaEntrega])).toEqual([["AR.26.05771", "2026-12-17"]]);
+  const sqlSinFabricar = query.mock.calls.map((c) => c[0] as string).find((q) => q.includes("<> '001-04'"))!;
+  expect(sqlSinFabricar).toMatch(/PendingDelivery = 0[\s\S]*DeliveredQuantity > 0/);
+  expect(sqlSinFabricar).toMatch(/ped\.CodOrder LIKE 'AR\.%'\s/);
+  // «Materiales» abierta no basta para seguir en la lista.
+  expect(sqlSinFabricar).toMatch(/NOT LIKE 'MATERIALES%'/);
+  // Y la consulta de lo pendiente no cambia.
+  expect(query.mock.calls.find((c) => String(c[0]).includes("PendingDelivery = 1"))![0]).not.toMatch(/MATERIALES/);
 });
 
 test("sin recoge en nave albaranados no se consultan los movimientos", async () => {
