@@ -314,8 +314,9 @@ export function HistorialDrawer({
                   aviso de la campana, y aquí se da por visto. */}
               {detalle?.scanCambiado && <AvisoParteNuevo key={`aviso:${pedido}`} pedido={pedido} />}
               <NoConformidadesPedido key={`nc:${pedido}`} pedido={pedido} onAbrirPedido={onAbrirPedidoPorCodigo} />
-              <NotasPedido key={pedido} pedido={pedido} miId={miId} operarios={operarios} />
+              {/* El recorrido encima de las notas (Iván, 15/12/2026). */}
               <RecorridoHistorial key={`recorrido:${pedido}:${seccion}`} pedido={pedido} seccion={seccion} />
+              <NotasPedido key={pedido} pedido={pedido} miId={miId} operarios={operarios} />
 
               {/* Se cuentan los que se pueden ABRIR y no los que RPS trae: los
                   que no tienen fichero no salen en la lista, así que meterlos
