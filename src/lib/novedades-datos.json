@@ -1,13 +1,20 @@
 [
   {
     "id": "2026-12-15",
-    "hasta": "6e5422d",
+    "hasta": "e857fb6",
     "cambios": [
       {
         "tipo": "nuevo",
         "titulo": "Si a un pedido tuyo le llega una OF nueva, te avisa y la tarjeta dice de quién es",
         "apartado": "ot",
         "tanda": 1
+      },
+      {
+        "tipo": "arreglado",
+        "titulo": "En «Fecha solicitada» salen también los pedidos con albarán hecho antes de fabricar",
+        "apartado": "produccion",
+        "detalle": "Si a la OF aún le queda trabajo en el taller, sigue en la lista aunque ya tenga albarán (solo Arzúa).",
+        "tanda": 2
       }
     ]
   },
