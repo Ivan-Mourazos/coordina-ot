@@ -32,6 +32,7 @@ const META: Record<NotifTipo, { label: string; vista: Vista; dot: string }> = {
   // cambiado por detrás, míralo antes de seguir". Suelen venir juntos —añaden
   // trabajo al pedido y vuelven a escanear el parte.
   ofNueva: { label: "OF nueva en un pedido pasado", vista: "asignar", dot: "bg-amber-500" },
+  ofLlegada: { label: "OF nueva en tu pedido", vista: "asignar", dot: "bg-amber-500" },
   partePasado: { label: "Parte re-escaneado en un pedido pasado", vista: "asignar", dot: "bg-amber-500" },
 };
 
@@ -74,7 +75,7 @@ function detalleDe(item: NotifItem): string {
   // Lo que se sabe y no más: que se ha vuelto a escanear. Si ha cambiado algo
   // no lo sabemos (ver lib/pedido-scan.ts).
   if (item.tipo === "partePasado") return "Se ha vuelto a escanear, revísalo";
-  if (item.tipo === "ofNueva")
+  if (item.tipo === "ofNueva" || item.tipo === "ofLlegada")
     return item.ofs.length === 1
       ? `${item.ofs[0].codigo} — ${item.ofs[0].descripcion}`
       : `${item.ofs.length} OF sin hacer`;

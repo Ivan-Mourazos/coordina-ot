@@ -586,6 +586,11 @@ export interface Pedido {
    *  pedido ahora, y en cuanto esas OF se resuelvan el pedido vuelve solo a
    *  estar completado. undefined = no le ha pasado (el caso normal). */
   reabiertoPor?: string[];
+  /** OF que llegaron a un pedido del panel DESPUÉS de que alguien lo cogiera
+   *  (no estaban en pantalla al asignarlo) y siguen sin autor. Lo deduce
+   *  `aplicarOverlay` con `pedido_ofs_vistas`. Solo avisa: la puede coger
+   *  cualquiera. undefined = no le ha pasado. */
+  ofsLlegadas?: string[];
   /** Ha vuelto porque alguien lo recuperó desde el Historial ("Volver a
    *  plantear el pedido"), y no por una OF nueva. Solo entonces se ofrece
    *  "Devolver al Historial". Lo deduce `aplicarOverlay`. */

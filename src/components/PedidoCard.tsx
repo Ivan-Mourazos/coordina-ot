@@ -11,7 +11,7 @@ import { FamiliaIcon } from "./FamiliaTag";
 import { LiveDot } from "./LiveBadge";
 import { PRIORIDAD, ROL } from "@/lib/estado";
 import { familiaMeta } from "@/lib/familia";
-import { avisaDeOFNueva } from "@/lib/fases-tablero";
+import { avisaDeOFNueva, ofsLlegadasSinDueno } from "@/lib/fases-tablero";
 import { tintaSobre } from "@/lib/tinta";
 import { IconoCaja, IconoEtiqueta, IconoMaterial } from "./Iconos";
 import { useSoloLectura } from "./SoloLectura";
@@ -80,6 +80,13 @@ export const PedidoCardView = memo(function PedidoCardView({
   // los chips tapaban el punto de prioridad y se peleaban con el botón de
   // asignar por el mismo sitio. Nunca salen los dos: si han vuelto a escanear
   // el parte, eso es lo que hay que mirar.
+  // OF que llegó después de que alguien cogiera el pedido (AR.26.06003): en la
+  // bandeja parecía un pedido libre más. Se dice de quién es el resto; cogerla
+  // la puede coger cualquiera.
+  const llegadas = ofsLlegadasSinDueno(pedido);
+  const nombresDuenos = llegadas.duenos
+    .map((id) => operarios.find((o) => o.id === id)?.nombre.split(" ")[0] ?? id)
+    .join(", ");
   const avisoParte = pedido.scanCambiado
     ? {
         texto: "Parte nuevo",
@@ -90,7 +97,12 @@ export const PedidoCardView = memo(function PedidoCardView({
           texto: "OF nueva",
           title: "Este pedido ya se había pasado a Producción y ha aparecido trabajo nuevo sin hacer.",
         }
-      : null;
+      : llegadas.ofs.length > 0
+        ? {
+            texto: `OF nueva · de ${nombresDuenos}`,
+            title: `Esta OF llegó después de que ${nombresDuenos} cogiera el pedido. La puede coger cualquiera.`,
+          }
+        : null;
   // Con banda, lo de las esquinas de arriba baja para no quedar debajo. Las dos
   // clases enteras y no construidas: Tailwind solo compila lo que ve escrito.
   const arriba = avisoParte ? "top-4" : "top-0.5";

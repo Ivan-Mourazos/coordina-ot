@@ -82,7 +82,7 @@ import { ACCIONES, accionesDisponibles, aplicarAccion, type AccionOF } from "@/l
 import { accionAlFichar } from "@/lib/accion-pedido";
 import { crearColaGuardados, type ColaGuardados } from "@/lib/cola-guardados";
 import { prepararPaseRevision, solicitarPaseRevision } from "@/lib/pase-revision";
-import { faseEnUnaPalabra, ofOcultaDeOT, pedidoListoParaPasar, puedePasarAProduccion } from "@/lib/fases-tablero";
+import { faseEnUnaPalabra, ofOcultaDeOT, ofsLlegadasSinDueno, pedidoListoParaPasar, puedePasarAProduccion } from "@/lib/fases-tablero";
 import { aprobacionesDelPase, codigosOFDelPase, decidirPaseParcial, ofsDelPaseParcial, puedeDarPorTerminadas, textoRevision } from "@/lib/paso-parcial";
 import { avisosTrasCerrarEnRps } from "@/lib/cerrar-of-avisos";
 import { marcarComoImpreso, ofsParaImpreso } from "@/lib/impreso";
@@ -1372,6 +1372,11 @@ export function Board({
         const of = p.ofs.find((o) => o.id === id);
         if (of && of.autorId === null) out.push({ pedido: p, of, tipo: "ofNueva" });
       }
+      // OF que llegó a un pedido tuyo después de cogerlo (AR.26.06003). Solo
+      // a quien lo lleva: a los demás ya se lo dice la banda de la tarjeta.
+      const llegadas = ofsLlegadasSinDueno(p);
+      if (llegadas.duenos.includes(miId))
+        for (const of of llegadas.ofs) out.push({ pedido: p, of, tipo: "ofLlegada" });
     }
     return agruparAvisos(out);
   }, [procesadosAll, miId, espectador, avisosMov, operarios, notasRecientes, misDestinos, personas, vecinasClave, pedidosVecinos, partesPasados]);
@@ -1674,13 +1679,26 @@ export function Board({
       // guardián y reponía el reloj en pantalla —"Pausar" reaparecía sobre una
       // OF ya aprobada— hasta el sondeo siguiente, o sea hasta 30 s.
       if (payload.cortarFichajeDe?.length) postSeqRef.current += 1;
+      // Qué OF tenía en pantalla cada pedido al que se le pone autor: la que
+      // llegue después saldrá con el aviso «OF nueva» (ver `ofsLlegadas`).
+      const ofsVistas: Record<string, string[]> = {};
+      for (const c of payload.cambiosOF ?? []) {
+        if (c.autorId === null) continue;
+        const p = pedidosRef.current.find((x) => x.ofs.some((o) => o.id === c.ofId));
+        if (p && !ofsVistas[p.id]) ofsVistas[p.id] = p.ofs.map((o) => o.id);
+      }
       // EN FILA, uno detrás de otro: si llegan al revés, gana la foto vieja
       // (ver lib/cola-guardados.ts).
       return colaGuardados.current!.encolar(() =>
         fetch("/api/estado", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ ...payload, operarioId: miId, seccion: payload.seccion ?? seccionActual }),
+          body: JSON.stringify({
+            ...payload,
+            operarioId: miId,
+            seccion: payload.seccion ?? seccionActual,
+            ...(Object.keys(ofsVistas).length > 0 ? { ofsVistas } : {}),
+          }),
         })
           .then(async (r): Promise<ResultadoGuardado> => {
             if (r.status === 409) {

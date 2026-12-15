@@ -58,6 +58,9 @@ export interface Overlay {
   /** Por id de OF, solo las que tienen una corrección que enseñar: quién la
    *  devolvió, cuándo, en qué vuelta va y qué lleva marcado el autor. */
   devoluciones?: ReadonlyMap<string, InfoDevolucion>;
+  /** Por pedido, las OF que tenía en pantalla quien le puso autor
+   *  (`pedido_ofs_vistas`). Lo que no está aquí llegó después. */
+  ofsVistas?: ReadonlyMap<string, ReadonlySet<string>>;
 }
 
 export const ESTADOS_OF: ReadonlySet<string> = new Set([
@@ -164,12 +167,26 @@ export function aplicarOverlay(tablero: Tablero, overlay: Overlay): Tablero {
       // Se puede devolver al Historial sin pasarlo (ver api/historial/
       // [pedido]/devolver): sobre todo si Producción lo detuvo después.
       const recuperado = reabiertoPor.length > 0 && overlay.recuperados?.has(p.id) === true;
-      if (!completado && ofs.every((of, i) => of === p.ofs[i])) return p;
+
+      // OF que llegaron DESPUÉS de que alguien cogiera el pedido: no estaban
+      // en su pantalla al asignarlo. Solo en los vivos (los pasados ya tienen
+      // `reabiertoPor`) y solo si el pedido sigue teniendo autor: si no, es
+      // un pedido libre más y la bandeja ya lo dice.
+      const vistas = completado ? undefined : overlay.ofsVistas?.get(p.id);
+      const ofsLlegadas = vistas && ofs.some((of) => of.autorId !== null && of.estado !== "anulada")
+        ? ofs.filter((of) =>
+            !vistas.has(of.id) && of.autorId === null && !of.ajenaOT && !of.cerradaRps &&
+            of.estado !== "anulada" && of.estado !== "aprobada",
+          ).map((of) => of.id)
+        : [];
+
+      if (!completado && ofsLlegadas.length === 0 && ofs.every((of, i) => of === p.ofs[i])) return p;
       return {
         ...p,
         situacion: situacionDe(p.situacion, completado, reabiertoPor.length > 0),
         ...(reabiertoPor.length > 0 ? { reabiertoPor } : {}),
         ...(recuperado ? { recuperado } : {}),
+        ...(ofsLlegadas.length > 0 ? { ofsLlegadas } : {}),
         ofs,
       };
     }),

@@ -52,6 +52,22 @@ interface Body {
   notaCorreo?: unknown;
   /** Una intención, no dos instantáneas que puedan llegar en orden inverso. */
   pasarRevision?: { ofIds: string[]; revisorId: string };
+  /** Por pedido, las OF que tenía en pantalla quien le pone autor (ver
+   *  `pedido_ofs_vistas`). */
+  ofsVistas?: unknown;
+}
+
+/** `ofsVistas` del cuerpo, saneado. Solo decide un aviso, así que basta con
+ *  que tenga forma y tamaño razonables. */
+function ofsVistasValidas(v: unknown): Record<string, string[]> | undefined {
+  if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined;
+  const salida: Record<string, string[]> = {};
+  for (const [pedido, ids] of Object.entries(v).slice(0, 50)) {
+    if (pedido.length === 0 || pedido.length > 60 || !Array.isArray(ids)) continue;
+    const limpios = ids.filter((x): x is string => typeof x === "string" && x.length > 0 && x.length <= 60).slice(0, 200);
+    if (limpios.length > 0) salida[pedido] = limpios;
+  }
+  return Object.keys(salida).length > 0 ? salida : undefined;
 }
 
 function cambioValido(c: unknown): c is CambioOF {
@@ -293,6 +309,9 @@ export async function POST(req: Request) {
       completarPedidoId,
       seccion,
       ofIdsPedido,
+      // Solo si de verdad se pone autor a algo: es lo que dice «estas OF las
+      // tenía en pantalla quien cogió el pedido».
+      ofsVistas: cambiosConMarca.some((c) => c.autorId !== null) ? ofsVistasValidas(body.ofsVistas) : undefined,
       // Igual que la marca: "quitarRetenida" solo lo manda "Volver a plantear"
       // (ver Board.tsx ejecutarAccion). Aceptarlo con cualquier otro motivo
       // dejaría sacar una OF de `of_retenida` —y perder su sitio en el

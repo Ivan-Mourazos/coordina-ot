@@ -40,6 +40,10 @@ export type NotifTipo =
   // arriba, y es el más fácil de perderse: el pedido ya estaba archivado en la
   // cabeza de todos.
   | "ofNueva"
+  // Una OF que llegó a TU pedido después de cogerlo (no estaba en pantalla al
+  // asignarlo) y sigue sin autor. Solo a quien lleva el pedido; la puede coger
+  // cualquiera (ver `ofsLlegadasSinDueno`).
+  | "ofLlegada"
   // El parte re-escaneado de un pedido que YA ESTÁ PASADO: fuera del tablero no
   // hay fila que lleve el distintivo, así que sin esto se quedaba en una nota
   // callada en el hilo. Mismo reparto que `parteNuevo` (ver `avisaPartePasado`).
@@ -271,6 +275,8 @@ const DEDUCIDOS: ReadonlySet<NotifTipo> = new Set<NotifTipo>([
   // que tampoco tiene dónde marcarse. Su identidad lleva las OF concretas: si
   // mañana habilitan OTRA, vuelve a sonar.
   "ofNueva",
+  // Igual que la de arriba: sale de mirar el pedido (`ofsLlegadas`).
+  "ofLlegada",
   // La nota de un compañero no es un movimiento (no hay fila del registro que
   // marcar) y tampoco se apagaba sola, así que se quedaba encendida hasta que
   // la nota dejaba de contar como reciente: leías el recado y la campana

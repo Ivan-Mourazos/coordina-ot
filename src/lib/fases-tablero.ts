@@ -424,6 +424,29 @@ export function avisaDeOFNueva(p: ConOFs & { reabiertoPor?: string[] }): boolean
   return p.ofs.some((of) => nuevas.includes(of.id) && of.autorId === null && of.estado !== "aprobada");
 }
 
+/** Las OF que llegaron a un pedido del panel DESPUÉS de que alguien lo cogiera
+ *  y siguen sin autor (ver `Pedido.ofsLlegadas`), con quién lleva el resto.
+ *
+ *  Caso AR.26.06003 (15/12/2026): Tamara cogió el pedido cuando su pantalla
+ *  solo tenía una OF; la segunda llegó al rato y salió en «Sin asignar» como
+ *  un pedido libre, y la cogió Jaime. No se impide —la puede coger
+ *  cualquiera—, solo se avisa. En cuanto alguien la coge, deja de salir:
+ *  el autor se mira aquí y no solo en el servidor, para que el aviso se
+ *  apague al momento y no al siguiente sondeo. */
+export function ofsLlegadasSinDueno(
+  p: ConOFs & { ofsLlegadas?: string[] },
+): { ofs: OF[]; duenos: string[] } {
+  const llegadas = p.ofsLlegadas ?? [];
+  if (llegadas.length === 0) return { ofs: [], duenos: [] };
+  const ofs = p.ofs.filter((of) => llegadas.includes(of.id) && of.autorId === null && of.estado !== "aprobada");
+  const duenos = [
+    ...new Set(
+      p.ofs.filter((of) => of.estado !== "anulada" && of.autorId !== null).map((of) => of.autorId as string),
+    ),
+  ];
+  return duenos.length > 0 ? { ofs, duenos } : { ofs: [], duenos: [] };
+}
+
 /** La fase del pedido en una palabra, con su color de columna, para ponerla
  *  junto al código en las listas (Pendientes del equipo y «En curso» de la
  *  consulta, Iván 13/10/2026).

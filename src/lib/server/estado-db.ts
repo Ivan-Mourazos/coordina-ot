@@ -84,6 +84,19 @@ function abrir(): Database.Database {
       vivo_at TEXT NOT NULL,
       PRIMARY KEY (pedido, seccion)
     );
+    -- Qué OF tenía el pedido en pantalla cuando alguien le puso autor. Una OF
+    -- que no está aquí, sin autor, en un pedido que ya lleva alguien, es que
+    -- llegó DESPUÉS: la vista de RPS tarda y la segunda OF entra más tarde.
+    -- Sin esto salía en «Sin asignar» como un pedido libre más (AR.26.06003,
+    -- 15/12/2026). Solo avisa; no impide que la coja cualquiera.
+    CREATE TABLE IF NOT EXISTS pedido_ofs_vistas (
+      pedido_id  TEXT NOT NULL,
+      seccion    TEXT NOT NULL,
+      -- JSON: ids de OF, unión de todo lo visto al asignar.
+      of_ids     TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      PRIMARY KEY (pedido_id, seccion)
+    );
     CREATE TABLE IF NOT EXISTS acciones_log (
       id          INTEGER PRIMARY KEY AUTOINCREMENT,
       ts          TEXT NOT NULL,
@@ -1987,7 +2000,14 @@ export function leerOverlay(seccion: SeccionId = SECCION_POR_DEFECTO): Overlay {
       .prepare("SELECT DISTINCT pedido FROM of_retenida WHERE seccion = ? AND motivo = 'recuperada'")
       .all(seccion) as Array<{ pedido: string }>).map((f) => f.pedido),
   );
-  return { ofs, pedidosCompletados: new Set(pasos.keys()), pasos, recuperados, devoluciones: leerDevoluciones(ofs) };
+  const ofsVistas = new Map(
+    (db
+      .prepare("SELECT pedido_id, of_ids FROM pedido_ofs_vistas WHERE seccion = ?")
+      .all(seccion) as Array<{ pedido_id: string; of_ids: string }>).map(
+      (f) => [f.pedido_id, new Set(JSON.parse(f.of_ids) as string[])] as const,
+    ),
+  );
+  return { ofs, pedidosCompletados: new Set(pasos.keys()), pasos, recuperados, devoluciones: leerDevoluciones(ofs), ofsVistas };
 }
 
 /** Quién la devolvió, cuándo, en qué vuelta va y qué lleva marcado el autor,
@@ -2208,6 +2228,10 @@ export interface Mutacion {
    *  lanza `ConflictoAutor`: dos personas cogiendo el mismo pedido, gana la
    *  primera. Ver `api/estado` y Board.tsx `arrancarFichaje`. */
   autorEsperado?: Record<string, string | null>;
+  /** Por pedido, las OF que tenía en pantalla quien le pone autor. Se suman a
+   *  `pedido_ofs_vistas` (ver allí). Lo manda el navegador: solo decide un
+   *  aviso, no un permiso. */
+  ofsVistas?: Record<string, string[]>;
 }
 
 /** Alguien ha cogido la OF mientras tu pantalla aún la enseñaba como antes. */
@@ -2314,6 +2338,20 @@ export function guardarMutacion(m: Mutacion): void {
         cerradaRpsModo: c.cerradaRps?.modo ?? null,
         cerradaRpsGemela: c.cerradaRps?.gemelaSinEscribir ?? null,
       });
+    if (m.ofsVistas) {
+      const seccionVistas = m.seccion ?? seccionDeOperario(m.operarioId ?? "");
+      const leerVistas = db.prepare("SELECT of_ids FROM pedido_ofs_vistas WHERE pedido_id = ? AND seccion = ?");
+      const upsertVistas = db.prepare(`
+        INSERT INTO pedido_ofs_vistas (pedido_id, seccion, of_ids, updated_at) VALUES (?, ?, ?, ?)
+        ON CONFLICT(pedido_id, seccion) DO UPDATE SET of_ids = excluded.of_ids, updated_at = excluded.updated_at
+      `);
+      for (const [pedidoId, ids] of Object.entries(m.ofsVistas)) {
+        const fila = leerVistas.get(pedidoId, seccionVistas) as { of_ids: string } | undefined;
+        const union = new Set<string>(fila ? (JSON.parse(fila.of_ids) as string[]) : []);
+        for (const id of ids) union.add(id);
+        upsertVistas.run(pedidoId, seccionVistas, JSON.stringify([...union].sort()), ahora);
+      }
+    }
     if (m.completarPedidoId) upsertPedido.run(m.completarPedidoId, m.seccion ?? seccionDeOperario(m.operarioId ?? ""), ahora, m.operarioId, m.ofIdsPedido ? JSON.stringify(m.ofIdsPedido) : null);
 
     for (const r of Array.isArray(m.ofRetenida) ? m.ofRetenida : m.ofRetenida ? [m.ofRetenida] : [])
