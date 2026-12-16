@@ -117,12 +117,15 @@ export function FilaDesplegable({
           : "relative border-b border-border last:border-b-0"
       }
     >
-      {(abierta || fichando) && (
+      {(abierta || fichando || urgente) && (
         <span
           aria-hidden="true"
           // Sombra interior con el redondeo de la fila, como el filo de la
           // urgente cerrada: en una tira recta, las esquinas se la comían y al
           // abrir se perdía la raya en las curvas (Iván, 01/12/2026).
+          // La urgente la lleva también cerrada: al plegar, el detalle sigue
+          // montado mientras encoge y su fondo tapaba la sombra de la tarjeta;
+          // la raya se cortaba de golpe a media altura (Iván, 16/12/2026).
           className={`pointer-events-none absolute inset-0 z-10 rounded-[inherit] shadow-[inset_3px_0_0_var(--raya)] ${
             fichando === "plantear"
               ? "[--raya:var(--color-emerald-500)]"
