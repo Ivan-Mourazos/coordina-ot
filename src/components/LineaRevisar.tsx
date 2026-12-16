@@ -55,6 +55,10 @@ export function LineaRevisar({
   const soloLectura = useSoloLectura();
   const { pedido, ofs } = facet;
   const fichandoYo = ofs.filter((o) => ofIdsFichandoYo?.has(o.id));
+  // La onda sale con CUALQUIERA revisándola, no solo conmigo: en el panel de un
+  // compañero su revisión en curso tiene que verse (Iván, 16/12/2026). Como
+  // `fichandoAlguien` en PedidoLinea; «Pausar» sigue dependiendo de `fichandoYo`.
+  const revisandoAlguien = fichandoYo.length > 0 || ofs.some((o) => o.fichandoRol === "revisar");
   // Es la máquina de estados la que dice si puedo empezar (ver `soloEl` en
   // lib/acciones.ts), no esta fila.
   const porEmpezar = ofs.filter((o) =>
@@ -97,7 +101,7 @@ export function LineaRevisar({
       // una container query nunca se aplica al propio elemento que declara
       // `container-type`, solo a sus descendientes.
       className={`@container group relative cursor-pointer rounded-lg border border-l-[3px] border-[var(--fila-filo)] fila-sombra con-prioridad px-2 py-1.5 text-[11px] transition-colors hover:border-brand-400 ${
-        fichandoYo.length > 0 ? "fila-fichando-revisar" : "bg-[var(--fila)]"
+        revisandoAlguien ? "fila-fichando-revisar" : "bg-[var(--fila)]"
       }`}
     >
       {/* SIEMPRE UNA SOLA LÍNEA (`h-5` fija el alto interior a 20 px para que
