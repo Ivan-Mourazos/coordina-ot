@@ -123,8 +123,13 @@ function Punto({ punto, fase }: { punto: PuntoRecorrido; fase: string }) {
 }
 
 const anchoTexto = (texto: string) => texto.length * 5.6;
+/** Lo mínimo que ocupa una barra de n tramos: 6 px cada uno y 3 de hueco.
+ *  Con pocos días la barra se estira más allá de su fecha final, y los
+ *  rótulos tienen que empezar después de lo que se ve, no de la fecha. */
+const anchoMinimoBarra = (tramos: number) => Math.max(1, tramos) * 6 + Math.max(0, tramos - 1) * 3;
 
 function Rotulo({ lado, x, margen, fechas, extra }: { lado: "izq" | "der"; x: number; margen: number; fechas: string; extra?: string }) {
+  // margen: px desde el borde de la barra (incluye lo que se estira por su ancho mínimo).
   return (
     <span
       aria-hidden="true"
@@ -148,7 +153,10 @@ function Rotulos({ fila, ancho }: { fila: FilaRecorrido; ancho: number }) {
     const ini = diaRecorrido(g.desde);
     const fin = diaRecorrido(g.hasta);
     const x0 = g.x0 / 100 * ancho;
-    const x1 = g.x1 / 100 * ancho;
+    const tramos = fila.tramos.filter((t) => t.vuelta === g.numero).length;
+    // Fin visible: la barra nunca mide menos que sus tramos mínimos.
+    const estirado = barra && tramos ? Math.max(0, x0 + anchoMinimoBarra(tramos) - g.x1 / 100 * ancho) : 0;
+    const x1 = g.x1 / 100 * ancho + estirado;
     const conExtra = (t: string) => anchoTexto(g.extra ? `${t} · ${g.extra}` : t);
     const cabeDer = (t: string) => !ancho || x1 + margen + conExtra(t) <= ancho + 8;
     const cabeIzq = (w: number) => !ancho || x0 - margen - w >= 0;
@@ -165,7 +173,8 @@ function Rotulos({ fila, ancho }: { fila: FilaRecorrido; ancho: number }) {
     if (ancho && Math.min(...piezas.map((p) => p.desde)) < ocupado + 4) return [];
     ocupado = Math.max(ocupado, ...piezas.map((p) => p.hasta));
     return piezas.map((p) => (
-      <Rotulo key={`${g.numero}-${p.lado}`} lado={p.lado} x={p.lado === "der" ? g.x1! : g.x0!} margen={margen} fechas={p.fechas} extra={p.extra} />
+      <Rotulo key={`${g.numero}-${p.lado}`} lado={p.lado} x={p.lado === "der" ? g.x1! : g.x0!}
+        margen={p.lado === "der" ? margen + estirado : margen} fechas={p.fechas} extra={p.extra} />
     ));
   });
 }
@@ -197,7 +206,7 @@ function Fila({ fila, ancho }: { fila: FilaRecorrido; ancho: number }) {
           const ultima = partes.at(-1)!;
           const largo = ultima.x + ultima.ancho - x;
           return (
-            <div key={vuelta} className="group absolute inset-y-0 z-10" style={{ left: pct(x), width: pct(largo), minWidth: 6 }}>
+            <div key={vuelta} className="group absolute inset-y-0 z-10" style={{ left: pct(x), width: pct(largo), minWidth: anchoMinimoBarra(partes.length) }}>
               <PanelAlPasar
                 etiqueta={fila.titulo} contenido={panel} ancho={400}
                 claseContenedor="h-full w-full"
