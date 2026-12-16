@@ -3,6 +3,7 @@
 import { Fragment, useEffect, useId, useRef, useState } from "react";
 import { hoyEnOficina } from "@/lib/consulta";
 import { repartirEtiquetasPx } from "@/lib/linea-tiempo";
+import { anchoMinimoBarra, colocarRotulos } from "@/lib/recorrido-rotulos";
 import {
   calcularRecorrido, diaRecorrido, type FilaRecorrido, type HechosRecorrido, type PuntoRecorrido, type RegistroRecorrido,
 } from "@/lib/recorrido-historial";
@@ -122,12 +123,6 @@ function Punto({ punto, fase }: { punto: PuntoRecorrido; fase: string }) {
   );
 }
 
-const anchoTexto = (texto: string) => texto.length * 5.6;
-/** Lo mínimo que ocupa una barra de n tramos: 6 px cada uno y 3 de hueco.
- *  Con pocos días la barra se estira más allá de su fecha final, y los
- *  rótulos tienen que empezar después de lo que se ve, no de la fecha. */
-const anchoMinimoBarra = (tramos: number) => Math.max(1, tramos) * 6 + Math.max(0, tramos - 1) * 3;
-
 function Rotulo({ lado, x, margen, fechas, extra }: { lado: "izq" | "der"; x: number; margen: number; fechas: string; extra?: string }) {
   // margen: px desde el borde de la barra (incluye lo que se estira por su ancho mínimo).
   return (
@@ -141,42 +136,10 @@ function Rotulo({ lado, x, margen, fechas, extra }: { lado: "izq" | "der"; x: nu
   );
 }
 
-/** Las fechas al lado de cada barra (inicio a la izquierda, fin a la derecha)
- *  o del punto. Si no caben, se juntan en un lado; si pisan las de la vuelta
- *  anterior, se omiten: siguen en el panel. */
 function Rotulos({ fila, ancho }: { fila: FilaRecorrido; ancho: number }) {
-  let ocupado = -Infinity;
-  return fila.grupos.flatMap((g) => {
-    if (!g.desde || !g.hasta || g.x0 === undefined || g.x1 === undefined) return [];
-    const barra = g.desde < g.hasta;
-    const margen = barra ? 5 : 7;
-    const ini = diaRecorrido(g.desde);
-    const fin = diaRecorrido(g.hasta);
-    const x0 = g.x0 / 100 * ancho;
-    const tramos = fila.tramos.filter((t) => t.vuelta === g.numero).length;
-    // Fin visible: la barra nunca mide menos que sus tramos mínimos.
-    const estirado = barra && tramos ? Math.max(0, x0 + anchoMinimoBarra(tramos) - g.x1 / 100 * ancho) : 0;
-    const x1 = g.x1 / 100 * ancho + estirado;
-    const conExtra = (t: string) => anchoTexto(g.extra ? `${t} · ${g.extra}` : t);
-    const cabeDer = (t: string) => !ancho || x1 + margen + conExtra(t) <= ancho + 8;
-    const cabeIzq = (w: number) => !ancho || x0 - margen - w >= 0;
-    let piezas: { lado: "izq" | "der"; fechas: string; extra?: string; desde: number; hasta: number }[];
-    const der = (fechas: string) => ({ lado: "der" as const, fechas, extra: g.extra, desde: x1 + margen, hasta: x1 + margen + conExtra(fechas) });
-    const izq = (fechas: string, extra?: string) => {
-      const w = anchoTexto(extra ? `${fechas} · ${extra}` : fechas);
-      return { lado: "izq" as const, fechas, extra, desde: x0 - margen - w, hasta: x0 - margen };
-    };
-    if (!barra) piezas = [cabeDer(ini) || !cabeIzq(conExtra(ini)) ? der(ini) : izq(ini, g.extra)];
-    else if (cabeIzq(anchoTexto(ini)) && cabeDer(fin)) piezas = [izq(ini), der(fin)];
-    else if (cabeDer(`${ini} → ${fin}`) || !cabeIzq(conExtra(`${ini} → ${fin}`))) piezas = [der(`${ini} → ${fin}`)];
-    else piezas = [izq(`${ini} → ${fin}`, g.extra)];
-    if (ancho && Math.min(...piezas.map((p) => p.desde)) < ocupado + 4) return [];
-    ocupado = Math.max(ocupado, ...piezas.map((p) => p.hasta));
-    return piezas.map((p) => (
-      <Rotulo key={`${g.numero}-${p.lado}`} lado={p.lado} x={p.lado === "der" ? g.x1! : g.x0!}
-        margen={p.lado === "der" ? margen + estirado : margen} fechas={p.fechas} extra={p.extra} />
-    ));
-  });
+  return colocarRotulos(fila, ancho).map((p) => (
+    <Rotulo key={p.clave} lado={p.lado} x={p.x} margen={p.margen} fechas={p.fechas} extra={p.extra} />
+  ));
 }
 
 function Fila({ fila, ancho }: { fila: FilaRecorrido; ancho: number }) {

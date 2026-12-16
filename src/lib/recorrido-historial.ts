@@ -590,7 +590,9 @@ export function calcularRecorrido(hechos: HechosRecorrido, hoy: string) {
   }
   const meses = new Intl.DateTimeFormat("es-ES", { month: "short", timeZone: "UTC" });
   const cruzaAnio = inicio.slice(0, 4) !== fin.slice(0, 4);
-  const nMarcas = Math.min(duracion + 1, duracion <= 5 ? 4 : duracion <= 45 ? 6 : 7);
+  // Hasta una semana, una marca por día: con 4 marcas para 5 días el redondeo
+  // saltaba fechas sueltas (11, 13, 14, 16) y el eje parecía torcido.
+  const nMarcas = duracion <= 7 ? duracion + 1 : duracion <= 45 ? 6 : 7;
   const marcas = Array.from({ length: nMarcas }, (_, i) => {
     const fecha = fechaDeDia(numeroDia(inicio) + (duracion ? Math.round(i * duracion / (nMarcas - 1)) : 0));
     const etiqueta = duracion > 45
