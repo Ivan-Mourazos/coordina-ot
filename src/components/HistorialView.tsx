@@ -5,7 +5,7 @@ import type { HistorialItem, HistorialOF, MaterialGastadoOF, ReservasPedido } fr
 import type { CompraOF, Familia, Operario } from "@/lib/types";
 import { FAMILIAS_FILTRABLES } from "@/lib/historial";
 import { agruparPorDia } from "@/lib/historial-dias";
-import { CENTRO_CORTO } from "@/lib/historial-centros";
+import { CENTRO_CORTO, CENTRO_TONO, type CentroHistorialId } from "@/lib/historial-centros";
 import { familiaMeta } from "@/lib/familia";
 import { FamiliaIcon, FamiliaTag } from "./FamiliaTag";
 import { HistorialDrawer } from "./HistorialDrawer";
@@ -536,6 +536,9 @@ function FilaHistorial({
   // propio. Con los colores de texto secundario y no con opacidad, que bajaría
   // el contraste por debajo de lo legible.
   const deOtroCentro = (item.otrosCentros?.length ?? 0) > 0;
+  // El objeto ya llega en el orden de los centros (OT, DG, Impresión, Taller).
+  const otrosMinutos = Object.entries(item.otrosMinutos ?? {})
+    .filter((e): e is [CentroHistorialId, number] => (e[1] ?? 0) > 0);
 
   return (
     <FilaDesplegable
@@ -599,20 +602,30 @@ function FilaHistorial({
           <div className="pointer-events-none min-w-0 text-[11px] leading-4 text-text-muted">
             <Quien item={item} />
           </div>
-          <span aria-hidden="true" />
           {/* El centro DELANTE de la cifra, en cada fila (comité, 30/11/2026):
               la cabecera de columnas se queda arriba al bajar, y un «5h 17m»
-              suelto no decía si era de OT o de Taller. */}
+              suelto no decía si era de OT o de Taller.
+              Ocupa también el hueco de la izquierda: ahí van los otros centros,
+              cada uno con su color y sin sumarse, y el de la sección se queda
+              pegado al borde para leerse en columna (Iván, 17/12/2026). */}
           <div
-            className={`pointer-events-none whitespace-nowrap text-right text-xs tabular-nums ${deOtroCentro ? "text-text-muted" : "text-text"}`}
+            className={`pointer-events-none col-span-2 flex min-w-0 items-baseline justify-end gap-x-3 overflow-hidden whitespace-nowrap text-xs tabular-nums ${deOtroCentro ? "text-text-muted" : "text-text"}`}
             title={item.minutos === undefined
               ? "No se pudo leer el tiempo imputado"
-              : `Tiempo imputado en RPS a las tareas de ${deOtroCentro ? item.otrosCentros!.map((c) => CENTRO_CORTO[c]).join(" y ") : CENTRO_CORTO[seccion]}`}
+              : `Tiempo imputado en RPS a las tareas de ${deOtroCentro ? item.otrosCentros!.map((c) => CENTRO_CORTO[c]).join(" y ") : CENTRO_CORTO[seccion]}${item.minutosConReloj ? " (lo que aún no está en RPS, del reloj de Coordina)" : ""}${otrosMinutos.length ? `. Aparte: ${otrosMinutos.map(([c, min]) => `${CENTRO_CORTO[c]} ${fmtMin(min)}`).join(", ")}` : ""}`}
           >
-            <span className="mr-1 text-[10px] font-medium text-text-muted">
-              {deOtroCentro ? item.otrosCentros!.map((c) => CENTRO_CORTO[c]).join(" · ") : CENTRO_CORTO[seccion]}
+            {otrosMinutos.map(([c, min]) => (
+              <span key={c} className={CENTRO_TONO[c].texto}>
+                <span className="mr-1 text-[10px] font-medium">{CENTRO_CORTO[c]}</span>
+                <span className="font-mono">{fmtMin(min)}</span>
+              </span>
+            ))}
+            <span>
+              <span className={`mr-1 text-[10px] font-medium ${deOtroCentro ? "text-text-muted" : CENTRO_TONO[seccion].texto}`}>
+                {deOtroCentro ? item.otrosCentros!.map((c) => CENTRO_CORTO[c]).join(" · ") : CENTRO_CORTO[seccion]}
+              </span>
+              <span className="font-mono font-semibold">{item.minutos === undefined ? "—" : fmtMin(item.minutos)}</span>
             </span>
-            <span className="font-mono font-semibold">{item.minutos === undefined ? "—" : fmtMin(item.minutos)}</span>
           </div>
           {conFecha && (
             <div

@@ -28,6 +28,7 @@ import {
   construirFiltros,
   coincideBusquedaHistorial,
   filaAItem,
+  minutosConReloj,
   repartirPorTiempo,
   resumirTrabajoPedidos,
   type TrabajoPedido,
@@ -343,6 +344,8 @@ async function completarPagina(
       ...(suyos.trabajo ? { minutos: suyos.trabajo.minutos } : {}),
       ...(suyos.trabajo?.personas.length ? { personas: suyos.trabajo.personas } : {}),
       ...(suyos.trabajo?.otrosCentros ? { otrosCentros: suyos.trabajo.otrosCentros } : {}),
+      ...(suyos.trabajo?.otrosMinutos ? { otrosMinutos: suyos.trabajo.otrosMinutos } : {}),
+      ...(suyos.trabajo?.minutosConReloj ? { minutosConReloj: true } : {}),
     };
   });
   return {
@@ -509,6 +512,37 @@ async function extrasDePagina(
     const porPersona = minutos.get(pedido) ?? new Map<string, number>();
     porPersona.set(nombre, (porPersona.get(nombre) ?? 0) + (fila.minutos ?? 0));
     minutos.set(pedido, porPersona);
+  }
+
+  // Lo fichado en Coordina que aún no está en RPS (de hoy, o de menos de un
+  // minuto): la fila lo cuenta OF a OF, como la ficha (ver `minutosConReloj`).
+  // RPS de la sección por OF, sin repetir el minutaje de una OF en dos líneas.
+  const rpsPorOrden = new Map<string, Map<string, number>>();
+  const vistosOrden = new Set<string>();
+  for (const fila of filasExtras) {
+    const pedido = (fila.pedido ?? "").trim();
+    const orden = (fila.orden ?? "").trim();
+    if (!conSeccion.has(pedido) || fila.centro !== seccion || !orden) continue;
+    const suyas = rpsPorOrden.get(pedido) ?? new Map<string, number>();
+    const clave = `${pedido}|${orden}|${(fila.tarea ?? "").trim()}|${(fila.empleado ?? "").trim()}`;
+    const min = fila.empleado && !vistosOrden.has(clave) ? (fila.minutos ?? 0) : 0;
+    vistosOrden.add(clave);
+    suyas.set(orden, (suyas.get(orden) ?? 0) + min);
+    rpsPorOrden.set(pedido, suyas);
+  }
+  const relojPorOrden = relojDeLasTareas(
+    new Set([...rpsPorOrden.keys()].flatMap((pedido) => [...(ordenes.get(pedido) ?? [])])),
+  );
+  for (const [pedido, rps] of rpsPorOrden) {
+    const t = trabajo.get(pedido);
+    if (!t || t.otrosCentros) continue;
+    const reloj = new Map([...rps.keys()].flatMap((orden) => {
+      const min = relojPorOrden.get(orden);
+      return min ? [[orden, min] as const] : [];
+    }));
+    if (reloj.size === 0) continue;
+    const r = minutosConReloj(rps, reloj);
+    if (r.conReloj) trabajo.set(pedido, { ...t, minutos: r.minutos, minutosConReloj: true });
   }
 
   const registrados = rolesRegistrados(nombres);
@@ -1295,6 +1329,24 @@ function leerPasados(seccion: SeccionId): Map<string, PasoAProduccion> {
     console.error("[historial] no se pudo leer pedido_overlay:", e);
     return new Map();
   }
+}
+
+/** Minutos del reloj de Coordina por OF, solo de las tareas dadas
+ *  (`claveTareaHistorial`), planteo y revisión juntos. Lee lo mismo que
+ *  `anadirDesgloseRol`; si la BD local falla, vacío: la fila se queda con RPS. */
+function relojDeLasTareas(tareas: ReadonlySet<string>): Map<string, number> {
+  const salida = new Map<string, number>();
+  if (tareas.size === 0) return salida;
+  try {
+    for (const [ofId, t] of agregarPorRol({ intervalos: leerTodosIntervalos() })) {
+      const partes = partirOfId(ofId);
+      if (!partes || !tareas.has(claveTareaHistorial(partes.of, partes.numope))) continue;
+      salida.set(partes.of, (salida.get(partes.of) ?? 0) + t.planteoMin + t.revisionMin);
+    }
+  } catch (e) {
+    console.error("[historial] no se pudo leer el fichaje local para la lista:", e);
+  }
+  return salida;
 }
 
 /** Añade a cada OF el desglose planteo/revisión de lo fichado en CoordinaOT.

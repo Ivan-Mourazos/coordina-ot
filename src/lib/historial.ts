@@ -124,6 +124,15 @@ export interface HistorialItem {
    *  lista de OT decía "Autor: Luis Santos" sin avisar de que era de taller. */
   otrosCentros?: import("./historial-centros").CentroHistorialId[];
 
+  /** Con tareas de la sección: los minutos de los OTROS centros, cada uno por
+   *  su lado y solo los que tienen algo. Van aparte, al lado del de la sección
+   *  y con su color, nunca sumados a `minutos` (Iván, 17/12/2026). */
+  otrosMinutos?: Partial<Record<import("./historial-centros").CentroHistorialId, number>>;
+
+  /** Parte de `minutos` sale del reloj de Coordina porque esas OF no tienen
+   *  aún nada en RPS (ver `minutosConReloj`). Solo cambia el título. */
+  minutosConReloj?: boolean;
+
   /** Familias visuales del pedido, para los chips de la lista. Se sacan de la
    *  descripción de sus OF de OT con `familiaDeTexto`, el MISMO criterio y el
    *  mismo conjunto de OFs que usa `HistorialPedidoDetalle.familias`: si no,
@@ -692,15 +701,44 @@ export function personasDeOFs(ofs: readonly Pick<HistorialOF, "personas" | "rol"
   return [...suma].map(([nombre, min]) => ({ nombre, min })).sort(porMinutos);
 }
 
+/** Minutos de la sección en la fila del Historial, OF a OF con la regla de la
+ *  ficha (`personasDeOF`): manda RPS y, si una OF no tiene ni un minuto allí,
+ *  vale el reloj de Coordina. Sin esto la fila decía «OT 0m» mientras la ficha
+ *  enseñaba «1m 8s» (Iván, 17/12/2026): lo fichado hoy aún no ha bajado a RPS,
+ *  y lo de menos de un minuto RPS lo guarda como 0. Nunca se suman las dos
+ *  fuentes de la misma OF: hablan del mismo trabajo. */
+export function minutosConReloj(
+  rpsPorOrden: ReadonlyMap<string, number>,
+  relojPorOrden: ReadonlyMap<string, number>,
+): { minutos: number; conReloj: boolean } {
+  let minutos = 0;
+  let conReloj = false;
+  for (const orden of new Set([...rpsPorOrden.keys(), ...relojPorOrden.keys()])) {
+    const rps = rpsPorOrden.get(orden) ?? 0;
+    const reloj = relojPorOrden.get(orden) ?? 0;
+    if (rps > 0) minutos += rps;
+    else if (reloj > 0) {
+      minutos += reloj;
+      conReloj = true;
+    }
+  }
+  return { minutos, conReloj };
+}
+
 export interface TrabajoPedido {
   minutos: number;
   /** Quién echó esos minutos, con los suyos, de más a menos. */
   personas: RepartoRol[];
   /** Ver `HistorialItem.otrosCentros`. */
   otrosCentros?: import("./historial-centros").CentroHistorialId[];
+  /** Ver `HistorialItem.otrosMinutos`. */
+  otrosMinutos?: Partial<Record<import("./historial-centros").CentroHistorialId, number>>;
+  /** Ver `HistorialItem.minutosConReloj`. */
+  minutosConReloj?: boolean;
 }
 
 const ORDEN_CENTROS = ["ot", "diseno", "impresion", "taller"] as const;
+type CentroHistorialId = import("./historial-centros").CentroHistorialId;
 
 /** Cuánto trabajo enseña cada fila del Historial y de qué centro es.
  *
@@ -717,9 +755,22 @@ export function resumirTrabajoPedidos(
   // líneas trae dos veces el mismo minutaje (tarea y persona). Se cuenta una
   // vez; si no, la lista podría sumar el doble que la ficha, que no lo repite.
   const vistas = new Set<string>();
+  // Lo de los otros centros de un pedido CON tareas de la sección: aparte, por
+  // centro. Mismo criterio de no repetir el minutaje de una OF en dos líneas.
+  const otros = new Map<string, Map<CentroHistorialId, number>>();
+  const vistasOtros = new Set<string>();
   for (const f of filas) {
     if (!f.pedido) continue;
-    if (conSeccion.has(f.pedido) && f.centro !== seccion) continue;
+    if (conSeccion.has(f.pedido) && f.centro !== seccion) {
+      const claveOtro = `${f.pedido}|${f.orden}|${f.tarea}|${f.empleado}`;
+      if (f.minutos > 0 && !vistasOtros.has(claveOtro)) {
+        vistasOtros.add(claveOtro);
+        const porCentro = otros.get(f.pedido) ?? new Map<CentroHistorialId, number>();
+        porCentro.set(f.centro, (porCentro.get(f.centro) ?? 0) + f.minutos);
+        otros.set(f.pedido, porCentro);
+      }
+      continue;
+    }
     const clave = `${f.pedido}|${f.orden}|${f.tarea}|${f.empleado}`;
     if (vistas.has(clave)) continue;
     vistas.add(clave);
@@ -736,10 +787,14 @@ export function resumirTrabajoPedidos(
         .filter(([, min]) => min > 0)
         .map(([nombre, min]) => ({ nombre, min }))
         .sort(porMinutos);
+      const porCentro = otros.get(pedido);
+      const otrosMinutos = porCentro
+        ? Object.fromEntries(ORDEN_CENTROS.flatMap((c) => (porCentro.get(c) ? [[c, porCentro.get(c)!]] : [])))
+        : undefined;
       return [
         pedido,
         conSeccion.has(pedido)
-          ? { minutos: s.minutos, personas }
+          ? { minutos: s.minutos, personas, ...(otrosMinutos ? { otrosMinutos } : {}) }
           : { minutos: s.minutos, personas, otrosCentros: ORDEN_CENTROS.filter((c) => s.centros.has(c)) },
       ];
     }),

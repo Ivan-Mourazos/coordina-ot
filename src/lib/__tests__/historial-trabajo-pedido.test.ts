@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { resumirTrabajoPedidos, type FilaTrabajoPedido } from "../historial";
+import { minutosConReloj, resumirTrabajoPedidos, type FilaTrabajoPedido } from "../historial";
 
 // Lo que enseña cada fila del Historial: el tiempo y quién lo echó, con la
 // misma regla que la ficha. Lo de la sección y, si el pedido no tiene nada de
@@ -83,6 +83,30 @@ describe("resumirTrabajoPedidos", () => {
       "ot",
     );
     expect(r.get("I")?.personas.map((p) => p.nombre)).toEqual(["Alberto Carbón", "Tamara Villar"]);
+  });
+
+  it("aparte, los minutos de los otros centros, cada uno por su lado (Iván, 17/12/2026)", () => {
+    const r = resumirTrabajoPedidos(
+      [fila("J", "ot", 30), fila("J", "taller", 400), fila("J", "diseno", 12), fila("J", "impresion", 0)],
+      "ot",
+    );
+    expect(r.get("J")).toMatchObject({ minutos: 30, otrosMinutos: { diseno: 12, taller: 400 } });
+    // Sin tareas de la sección los otros centros ya son lo que se enseña.
+    expect(resumirTrabajoPedidos([fila("K", "taller", 9)], "ot").get("K")?.otrosMinutos).toBeUndefined();
+    expect(resumirTrabajoPedidos([fila("L", "ot", 9)], "ot").get("L")?.otrosMinutos).toBeUndefined();
+  });
+
+  it("la fila usa el reloj de Coordina en las OF sin minutos en RPS, sin sumar las dos fuentes", () => {
+    // 0001: RPS manda aunque el reloj diga otra cosa. 0002: RPS a 0, vale el
+    // reloj (1m 55s). 0003: solo en RPS.
+    const r = minutosConReloj(
+      new Map([["0001", 10], ["0002", 0], ["0003", 4]]),
+      new Map([["0001", 12], ["0002", 115 / 60]]),
+    );
+    expect(r.minutos).toBeCloseTo(14 + 115 / 60);
+    expect(r.conReloj).toBe(true);
+    expect(minutosConReloj(new Map([["0001", 10]]), new Map([["0001", 3]]))).toEqual({ minutos: 10, conReloj: false });
+    expect(minutosConReloj(new Map([["0001", 0]]), new Map())).toEqual({ minutos: 0, conReloj: false });
   });
 
   it("cada pedido va por su lado", () => {
