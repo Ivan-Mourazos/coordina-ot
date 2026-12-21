@@ -75,15 +75,33 @@ export function leerDevolucion(observacion: string | null | undefined): Devoluci
   };
 }
 
-/** La nota que sale de la guía: una línea por paso que falla, con lo que se
- *  escribió en él. Es lo que el autor recibe como lista de qué corregir.
- *  Con `extra`, lo que el revisor añadió a mano, detrás. */
+/** La nota que sale de la guía: una línea por cosa que corregir, con el paso
+ *  delante. Es lo que el autor recibe como lista de qué corregir.
+ *  Con `extra`, lo que el revisor añadió a mano, detrás.
+ *
+ *  VARIAS COSAS EN UN PASO (21/12/2026). El comentario de una ✗ puede traer
+ *  varias líneas («la cota del primer ollao» / «falta indicar ollao INOX»):
+ *  cada una sale como su propia «✗ paso — …», y el autor las ve como puntos
+ *  separados del mismo paso. Juntarlas en una línea las mezclaría, y dejarlas
+ *  con su salto de línea haría que `partirNota` tomara la segunda por texto
+ *  suelto. */
 export function notaDeLaGuia(
   fallos: readonly { mira: string; comentario?: string }[],
   extra = "",
 ): string {
-  const lineas = fallos.map((f) => `✗ ${f.mira}${f.comentario?.trim() ? ` — ${f.comentario.trim()}` : ""}`);
+  const lineas = fallos.flatMap((f) => {
+    const cosas = lineasComentario(f.comentario);
+    return cosas.length ? cosas.map((c) => `✗ ${f.mira} — ${c}`) : [`✗ ${f.mira}`];
+  });
   return [...lineas, extra.trim()].filter(Boolean).join("\n");
+}
+
+/** Las cosas escritas en una ✗, una por línea y sin las vacías. */
+export function lineasComentario(comentario: string | undefined | null): string[] {
+  return (comentario ?? "")
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
 }
 
 /** Lo contrario de `notaDeLaGuia`, para enseñarla: las líneas «✗ …» como

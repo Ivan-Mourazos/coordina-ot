@@ -40,7 +40,8 @@ import { SelectorOFs, useElegidas } from "./SelectorOFs";
  *  como dos bloques de color del mismo peso, cuando lo normal es aprobar:
  *  devolver es la excepción y se pide con un botón discreto. El rojo sólido
  *  se reserva para el "Confirmar devolución" de dentro, que sí es el punto
- *  de no retorno. */
+ *  de no retorno — o, con ✗ en la guía, para el propio botón, que ya devuelve
+ *  sin cuadro intermedio (21/12/2026). */
 export function DevolverInline({
   claseBoton,
   onDevolver,
@@ -140,8 +141,19 @@ export function DevolverInline({
       vivo = false;
     };
   }, [abierto, conGuia]);
+  // Sin ✗, el cuadro se abre DEBAJO del botón y solía quedar fuera de la
+  // pantalla: se trae a la vista al abrirlo.
+  const panel = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (abierto && !conGuia) panel.current?.scrollIntoView({ block: "nearest" });
+  }, [abierto, conGuia]);
 
-  if (!abierto) {
+  // CON ✗ NO HAY CUADRO QUE ABRIR (21/12/2026). Antes el botón abría un cuadro
+  // debajo que repetía lo que ya estaba escrito en la guía, había que bajar a
+  // verlo y pulsar «Confirmar devolución»: dos pasos para nada. La guía de
+  // encima ya es el resumen, así que el botón devuelve directamente; elegir
+  // las OF y las indicaciones extra quedan a mano, al lado.
+  if (!abierto && !conGuia) {
     return (
       <span className="inline-flex items-center gap-1.5">
         <button
@@ -185,6 +197,10 @@ export function DevolverInline({
   const faltaCausa = !conGuia && elegidas.length === 0 && !otra;
   const faltaNota = !nota.trim() || (!conGuia && otra && elegidas.length === 0 && !obs.trim());
   const listo = !impedido && !faltaCausa && !faltaNota && (!ofs || ofsElegidas.length > 0);
+  const quitarExtra = () => {
+    setExtra(false);
+    setLineas([""]);
+  };
   const alternar = (id: number) =>
     setElegidas((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
 
@@ -202,18 +218,17 @@ export function DevolverInline({
   );
 
   return (
-    <div className="w-full rounded-lg bg-red-500/10 p-2 ring-1 ring-red-500/30">
+    <div
+      ref={panel}
+      className={conGuia ? "w-full" : "w-full rounded-lg bg-red-500/10 p-2 ring-1 ring-red-500/30"}
+    >
       {/* A CUÁLES VUELVE, lo primero: decide sobre qué va todo lo de abajo.
           El fallo suele ser de UNA (la cota de la lona 2 de un pedido de cinco),
           y hasta ahora la nota iba a las cinco. */}
       {ofs && (
         <SelectorOFs ofs={ofs} elegidas={ofsElegidas} onCambiar={setOfsElegidas} tono="devolver" />
       )}
-      {conGuia ? (
-        <p className="mb-1 text-[11px] font-semibold text-text">Le llega al autor, para corregir:</p>
-      ) : (
-        <p className="mb-1.5 text-[11px] font-semibold text-text">¿Por qué vuelve al autor?</p>
-      )}
+      {!conGuia && <p className="mb-1.5 text-[11px] font-semibold text-text">¿Por qué vuelve al autor?</p>}
       {!conGuia && (
         <>
 
@@ -273,42 +288,18 @@ export function DevolverInline({
         </>
       )}
 
-      {/* Lo que dirá la nota, sacado de la guía: una línea por paso que falla.
-          Es lo que el autor recibirá como lista de qué corregir. */}
-      {conGuia && (
-        <div className="rounded-md bg-surface px-2 py-1.5 text-[11px] ring-1 ring-border">
-          <ul className="space-y-0.5">
-            {fallos.map((f) => (
-              <li key={f.pasoId} className="text-text">
-                <span className="font-bold text-error">✗</span> {f.mira}
-                {f.comentario ? <span className="text-text-muted"> — {f.comentario}</span> : null}
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
+      {/* Con ✗ no se repite aquí lo que dirá la nota: está justo encima, en la
+          guía, y repetirlo obligaba a bajar para volver a leer lo mismo. */}
 
       {/* Una línea por cosa a corregir. Intro abre la siguiente y borrar una
           vacía la quita, como en una lista de cualquier editor; pegar un texto
           de varios renglones lo reparte en líneas. */}
-      {conGuia && !extra && (
-        <button
-          type="button"
-          onClick={() => {
-            setExtra(true);
-            setEnfocar(0);
-          }}
-          className="mt-1 rounded-md px-1.5 py-0.5 text-[11px] font-semibold text-text-muted hover:bg-red-500/10 hover:text-text"
-        >
-          + Indicaciones extra
-        </button>
-      )}
       {(!conGuia || extra) && (
         <>
       {conGuia && (
-        <p className="mt-1.5 text-[10px] font-semibold uppercase tracking-wide text-text-muted">Indicaciones extra</p>
+        <p className="text-[10px] font-semibold uppercase tracking-wide text-text-muted">Indicaciones extra</p>
       )}
-      <ol className="mt-1.5 space-y-1">
+      <ol className={conGuia ? "mt-1 space-y-1" : "mt-1.5 space-y-1"}>
         {lineas.map((l, i) => (
           <li key={i} className="flex items-center gap-1">
             <span aria-hidden="true" className="w-3 shrink-0 text-right text-[10px] tabular-nums text-text-muted">
@@ -335,7 +326,8 @@ export function DevolverInline({
                 if (e.key === "Escape") {
                   e.preventDefault();
                   e.stopPropagation();
-                  setAbierto(false);
+                  if (conGuia) quitarExtra();
+                  else setAbierto(false);
                 } else if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
                   confirmar();
                 } else if (e.key === "Enter") {
@@ -379,20 +371,36 @@ export function DevolverInline({
         </>
       )}
 
-      <div className="mt-1.5 flex items-center gap-1.5">
+      <div className={`flex flex-wrap items-center gap-1.5 ${conGuia && !extra ? "" : "mt-1.5"}`}>
+        {/* Con ✗, este es ya el punto de no retorno: devuelve con lo escrito en
+            la guía, sin cuadro intermedio. Por eso va en rojo sólido. */}
         <button
           onClick={confirmar}
           disabled={!listo}
           className="rounded-md bg-red-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-40"
         >
-          Confirmar devolución
+          {conGuia ? label : "Confirmar devolución"}
         </button>
-        <button
-          onClick={() => setAbierto(false)}
-          className="rounded-md px-2.5 py-1 text-xs font-medium text-text-muted hover:text-text"
-        >
-          Cancelar
-        </button>
+        {conGuia ? (
+          <button
+            type="button"
+            onClick={() => {
+              if (extra) return quitarExtra();
+              setExtra(true);
+              setEnfocar(0);
+            }}
+            className="rounded-md px-1.5 py-0.5 text-[11px] font-semibold text-text-muted hover:bg-red-500/10 hover:text-text"
+          >
+            {extra ? "Sin indicaciones extra" : "+ Indicaciones extra"}
+          </button>
+        ) : (
+          <button
+            onClick={() => setAbierto(false)}
+            className="rounded-md px-2.5 py-1 text-xs font-medium text-text-muted hover:text-text"
+          >
+            Cancelar
+          </button>
+        )}
         {/* Se dice POR QUÉ está apagado el botón. Sin esto parece que la web se
             ha roto: las causas están puestas y no deja seguir. */}
         {(impedido || faltaCausa || faltaNota) && (

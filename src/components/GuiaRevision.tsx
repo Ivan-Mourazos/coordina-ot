@@ -165,9 +165,13 @@ export function GuiaRevision({
   );
 }
 
-/** «¿Qué falla?» bajo un ✗. Obligatorio para devolver (27/11/2026), en una línea. Se guarda al salir del
- *  campo, con Intro, o al dejar de escribir un momento: sin botón de guardar
- *  que olvidar. */
+/** «¿Qué falla?» bajo un ✗. Obligatorio para devolver (27/11/2026). Se guarda
+ *  al salir del campo o al dejar de escribir un momento: sin botón de guardar
+ *  que olvidar.
+ *
+ *  VARIAS LÍNEAS (21/12/2026). Un paso puede fallar por más de una cosa: Intro
+ *  abre otra línea y el campo crece con ellas. Cada línea llega al autor como
+ *  un punto aparte (ver `notaDeLaGuia`). */
 function ComentarioFallo({
   inicial,
   onGuardar,
@@ -189,9 +193,10 @@ function ComentarioFallo({
   useEffect(() => () => clearTimeout(temporizador.current), []);
   return (
     <div className="px-2 pb-1.5 pl-4">
-      <input
+      <textarea
         value={texto}
-        maxLength={200}
+        maxLength={600}
+        rows={1}
         onChange={(e) => {
           const t = e.target.value;
           setTexto(t);
@@ -199,17 +204,11 @@ function ComentarioFallo({
           temporizador.current = setTimeout(() => guardar(t), 900);
         }}
         onBlur={() => guardar(texto)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") {
-            e.preventDefault();
-            guardar(texto);
-          }
-        }}
         autoFocus={enfocar}
         required
-        placeholder="¿Qué falla? «la cota del primer ollao», «2 cm de más»…"
-        aria-label="Qué falla en este paso (obligatorio para devolver)"
-        className="w-full rounded-md bg-surface px-2 py-1 text-[11px] text-text outline-none border border-red-500 placeholder:text-text-muted"
+        placeholder="¿Qué falla? «la cota del primer ollao»… Intro para otra línea"
+        aria-label="Qué falla en este paso, una cosa por línea (obligatorio para devolver)"
+        className="block w-full resize-none rounded-md bg-surface px-2 py-1 text-[11px] leading-snug text-text outline-none border border-red-500 placeholder:text-text-muted [field-sizing:content]"
       />
       {!texto.trim() && (
         <p className="mt-0.5 text-[10px] text-error">Hay que decir qué falla para poder devolverla</p>

@@ -30,6 +30,29 @@ test("lo que hay que hacer va delante y el paso detrás", () => {
   });
 });
 
+test("varias líneas en una ✗: un punto por línea, todos con su paso", () => {
+  const nota = notaDeLaGuia([
+    { mira: "Indicaciones confección", comentario: "Falta indicar Ollao N14\n\n  aparte de INOX  \r\nOtra cosa" },
+    { mira: "Las medidas", comentario: "Faltan 3 cm" },
+  ]);
+  expect(nota).toBe(
+    "✗ Indicaciones confección — Falta indicar Ollao N14\n" +
+      "✗ Indicaciones confección — aparte de INOX\n" +
+      "✗ Indicaciones confección — Otra cosa\n" +
+      "✗ Las medidas — Faltan 3 cm",
+  );
+  expect(puntosDeCorreccion(nota).puntos).toEqual([
+    { que: "Falta indicar Ollao N14", paso: "Indicaciones confección" },
+    { que: "aparte de INOX", paso: "Indicaciones confección" },
+    { que: "Otra cosa", paso: "Indicaciones confección" },
+    { que: "Faltan 3 cm", paso: "Las medidas" },
+  ]);
+});
+
+test("una ✗ con solo líneas vacías cuenta como sin texto", () => {
+  expect(notaDeLaGuia([{ mira: "Las medidas", comentario: "\n  \n" }])).toBe("✗ Las medidas");
+});
+
 test("una ✗ sin texto se queda con el nombre del paso", () => {
   expect(puntosDeCorreccion("✗ El material apuntado").puntos).toEqual([{ que: "El material apuntado" }]);
 });

@@ -17,8 +17,9 @@ import { exigir, identidad, loginActivo } from "@/lib/server/sesion";
 
 export const dynamic = "force-dynamic";
 
-/** Tope del comentario de un paso: una línea de la nota. */
-const COMENTARIO_MAX = 200;
+/** Tope del comentario de un paso. Puede traer varias líneas (21/12/2026):
+ *  cada una sale en la nota como un punto aparte. */
+const COMENTARIO_MAX = 600;
 
 /** GET ?ofIds=a,b,c → { marcas: { ofId: { puntoId: "bien" | "falla" } },
  *  comentarios: { ofId: { puntoId: "qué falla" } } } */
@@ -61,7 +62,7 @@ export async function PUT(req: Request) {
   const estado =
     b.estado === null || b.estado === "bien" || b.estado === "falla" ? b.estado : undefined;
 
-  // Qué falla, en una línea. Ausente = no se toca el que hubiera.
+  // Qué falla, una cosa por línea. Ausente = no se toca el que hubiera.
   const comentario =
     b.comentario === undefined
       ? undefined
