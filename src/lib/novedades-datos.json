@@ -1,7 +1,7 @@
 [
   {
     "id": "2026-12-21",
-    "hasta": "00ff4ee",
+    "hasta": "7c3c63b",
     "cambios": [
       {
         "tipo": "nuevo",
@@ -9,6 +9,12 @@
         "apartado": "ot",
         "detalle": "Horas, OF finalizadas, minutos por OF e incidencias por día, de todo el equipo o comparando técnicos.",
         "tanda": 1
+      },
+      {
+        "tipo": "arreglado",
+        "titulo": "Las incidencias de planteamiento cuentan en el mes en que se pasó la OF y para quien la finalizó",
+        "apartado": "ot",
+        "tanda": 2
       }
     ]
   },
