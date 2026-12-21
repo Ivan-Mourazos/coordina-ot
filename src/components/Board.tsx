@@ -3098,7 +3098,10 @@ export function Board({
               badge={{ revision: misPorRevisar, asignar: misDevueltas, rectificados: seccionConRectificados(seccionActual) ? rectificadosPendientes : 0, solicitudes: seccionConSolicitudes(seccionActual) ? solicitudesSinCoger : 0 }}
               conCasa={espectador}
               conCalendario={conCalendario}
-              conEquipo={esSupervisor}
+              // Pestaña solo para el supervisor del día a día (Ángel). Quien
+              // además es Dirección (Iván) la abre desde Administración, sin
+              // pestaña fija (21/12/2026).
+              conEquipo={esSupervisor && !sesion?.roles.includes("direccion")}
               sinRevision={SECCIONES[seccionActual].sinRevision === true}
               conRectificados={seccionConRectificados(seccionActual)}
             />
