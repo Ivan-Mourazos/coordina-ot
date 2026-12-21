@@ -1,5 +1,18 @@
 [
   {
+    "id": "2026-12-21",
+    "hasta": "00ff4ee",
+    "cambios": [
+      {
+        "tipo": "nuevo",
+        "titulo": "Ángel tiene su pantalla de métricas del equipo en Coordina, sin Excels",
+        "apartado": "ot",
+        "detalle": "Horas, OF finalizadas, minutos por OF e incidencias por día, de todo el equipo o comparando técnicos.",
+        "tanda": 1
+      }
+    ]
+  },
+  {
     "id": "2026-12-15",
     "hasta": "e857fb6",
     "cambios": [
