@@ -22,11 +22,16 @@ export const MINUTOS_JORNADA = (TURNO.fin - TURNO.inicio) * 60;
  *  Para 2027 la idea es sacarlos de Bizneo (Iván, 23/11/2026), que ya tiene el
  *  calendario de la empresa; si no hay token para entonces, se añaden aquí. */
 export const FESTIVOS: ReadonlySet<string> = new Set([
-  // 2026 — nacionales
-  "2026-01-01", "2026-01-06", "2026-04-03", "2026-05-01", "2026-08-15",
-  "2026-10-12", "2026-11-01", "2026-12-06", "2026-12-08", "2026-12-25",
-  // 2026 — vacaciones de empresa (en azul en el calendario de Bizneo)
-  "2026-12-07", "2026-12-24", "2026-12-31",
+  // 2026 — calendario de la empresa (hoja de 2026 de la oficina, 21/12/2026).
+  // Festivos (nacionales y de Galicia):
+  "2026-01-01", "2026-01-06", "2026-03-19", "2026-04-02", "2026-04-03",
+  "2026-05-01", "2026-06-24", "2026-08-15", "2026-10-12", "2026-11-01",
+  "2026-12-06", "2026-12-08", "2026-12-25",
+  // Festivos locales:
+  "2026-02-17", "2026-07-16",
+  // Vacaciones de empresa, exceso de jornada y «Xornada TGM»:
+  "2026-01-02", "2026-01-05", "2026-02-16", "2026-03-20", "2026-07-17",
+  "2026-09-28", "2026-12-07", "2026-12-24", "2026-12-31",
 ]);
 
 const ZONA = "Europe/Madrid";
