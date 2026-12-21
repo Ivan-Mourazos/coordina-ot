@@ -46,6 +46,7 @@ export function Herramientas({
   onSalir,
   roles,
   verComoDireccion,
+  onVerEquipo,
   fichando,
 }: {
   /** Cuándo salió la última, si el servidor ya la ha sellado. */
@@ -72,6 +73,9 @@ export function Herramientas({
   roles: RolAcceso[];
   /** Solo para quien tiene técnico y dirección. Cambia lo que se pinta, no lo que puede hacer la cuenta. */
   verComoDireccion?: { activo: boolean; onCambiar: (v: boolean) => void };
+  /** Abre «Métricas del equipo». Solo llega a supervisores (Ángel e Iván,
+   *  17/12/2026); Iván la mira desde aquí para ir corrigiéndola. */
+  onVerEquipo?: () => void;
   /** Lo que estás fichando, DENTRO de esta píldora (17/11/2026): la píldora
    *  crece y lleva el mismo barrido que la tarjeta de un compañero que ficha.
    *  `null` con el reloj parado. Ver MiFichaje. */
@@ -421,6 +425,20 @@ export function Herramientas({
                   <p className="mb-1 text-[11px] font-semibold text-text">Ver la lista de</p>
                   <SelectorSeccion seccion={seccion} onCambiar={cambiarSeccion} />
                 </div>
+              )}
+
+              {esSupervisor && onVerEquipo && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onVerEquipo();
+                    setOpen(false);
+                  }}
+                  title="Tiempo fichado, OF finalizadas e incidencias de cada técnico."
+                  className="flex w-full items-center gap-1.5 rounded-lg px-2 py-1.5 text-left text-xs font-semibold text-text hover:bg-surface-2"
+                >
+                  Métricas del equipo
+                </button>
               )}
 
               {/* La pantalla de Producción, para mirarla sin

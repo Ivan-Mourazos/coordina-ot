@@ -12,6 +12,7 @@ export type Vista =
   | "solicitudes"
   | "historial"
   | "metricas"
+  | "equipo"
   | "calendario"
   | "casa";
 
@@ -34,6 +35,9 @@ const OPCIONES: { id: Vista; label: string }[] = [
   // Mirar hacia atrás, no trabajo que tengas delante: por eso va la última y
   // no dentro de Historial, donde quedaría escondida.
   { id: "metricas", label: "Métricas" },
+  // Solo supervisores (ver `conEquipo`): el tiempo y las incidencias de cada
+  // técnico, comparados (Ángel, 17/12/2026).
+  { id: "equipo", label: "Equipo" },
   // Quién está y quién no, de Bizneo. Solo si está conectado (`conCalendario`).
   { id: "calendario", label: "Calendario" },
   // Solo Dirección (ver `conCasa`): los pedidos de toda la fábrica.
@@ -76,7 +80,7 @@ const INACTIVA = "text-text-muted hover:bg-[var(--glass-highlight)] hover:text-t
 const GRUPO: Record<Vista, number> = {
   asignar: 0, lista: 0, revision: 0,
   visitas: 1, rectificados: 1, solicitudes: 1,
-  historial: 2, metricas: 2, calendario: 2, casa: 2,
+  historial: 2, metricas: 2, equipo: 2, calendario: 2, casa: 2,
 };
 
 /** El color de cada contador, por lo que cuenta: devueltas (rojo), por
@@ -109,11 +113,14 @@ export function ViewSwitcher({
   sinRevision = false,
   conRectificados = false,
   conCalendario = false,
+  conEquipo = false,
   className = "",
 }: {
   className?: string;
   /** Bizneo conectado: enseñar «Calendario». */
   conCalendario?: boolean;
+  /** Supervisor: enseñar «Equipo» (Métricas del equipo). */
+  conEquipo?: boolean;
   /** La sección no tiene revisión (Impresión Digital): sin «Revisiones»,
    *  que saldría siempre vacía. */
   sinRevision?: boolean;
@@ -128,6 +135,7 @@ export function ViewSwitcher({
   const opciones = OPCIONES.filter(({ id }) =>
     (id !== "casa" || conCasa) &&
     (id !== "calendario" || conCalendario) &&
+    (id !== "equipo" || conEquipo) &&
     (id !== "revision" || !sinRevision) &&
     ((id !== "rectificados" && id !== "solicitudes") || conRectificados),
   );
@@ -194,7 +202,7 @@ export function ViewSwitcher({
     // Las fuentes y los contadores pueden cambiar con la ventana quieta.
     hijos.forEach((hijo) => observador.observe(hijo, { box: "border-box" }));
     return () => observador.disconnect();
-  }, [cantidad, fijas, conCasa, conCalendario, conRectificados]);
+  }, [cantidad, fijas, conCasa, conCalendario, conEquipo, conRectificados]);
 
   useLayoutEffect(() => {
     if (visibles === cantidad && open) setOpen(false);

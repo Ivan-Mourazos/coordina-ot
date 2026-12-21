@@ -30,6 +30,7 @@ import { seccionConSolicitudes } from "@/lib/solicitudes";
 import { pendientesDe, seccionConRectificados, type Rectificado } from "@/lib/rectificados";
 import { HistorialView, FILTROS_HISTORIAL_INICIALES, type FiltrosHistorial } from "./HistorialView";
 import { MetricasView } from "./MetricasView";
+import { MetricasEquipoView } from "./MetricasEquipoView";
 import { PanelNovedades } from "./PanelNovedades";
 import { PanelGuiaRevision } from "./PanelGuiaRevision";
 import { PanelImpresoras } from "./PanelImpresoras";
@@ -408,6 +409,10 @@ export function Board({
   };
   // Apagado no hay sesión ni roles: nadie es de solo lectura.
   const soloLectura = loginActivo && !!sesion && esSoloLectura(sesion.roles, verComoDireccion);
+  // Métricas del equipo, solo supervisores (Ángel, 17/12/2026). Apagado el
+  // login no hay roles y no sale: compara a cada técnico con los demás. La
+  // protección de verdad la pone /api/metricas-equipo.
+  const esSupervisor = !!sesion?.roles.includes("supervisor");
   // Un ESPECTADOR no tiene sitio en el tablero (Carlos, Esteban). Iván mirando
   // como Dirección sí lo tiene, pero se le trata igual para ver lo mismo.
   const espectador = soloLectura;
@@ -705,6 +710,10 @@ export function Board({
     entradaDeDireccionHecha.current = true;
     if (!vistaPedidaEnUrl.current) setVista("lista");
   }, [espectador]);
+  // Un enlace `?v=equipo` en manos de quien no es supervisor: al Panel, en vez
+  // de una pestaña que no existe para él. Solo cuando la sesión ya contestó.
+  // Ajuste durante el render, no en un efecto: React repite con el valor bueno.
+  if (vista === "equipo" && sesion !== undefined && !esSupervisor) setVista("asignar");
   // Cada sección conserva su consulta al salir de Historial y regresar.
   const [filtrosHistorial, setFiltrosHistorial] = useState<Partial<Record<SeccionId, FiltrosHistorial>>>({});
   const [openId, setOpenId] = useState<string | null>(null);
@@ -3089,6 +3098,7 @@ export function Board({
               badge={{ revision: misPorRevisar, asignar: misDevueltas, rectificados: seccionConRectificados(seccionActual) ? rectificadosPendientes : 0, solicitudes: seccionConSolicitudes(seccionActual) ? solicitudesSinCoger : 0 }}
               conCasa={espectador}
               conCalendario={conCalendario}
+              conEquipo={esSupervisor}
               sinRevision={SECCIONES[seccionActual].sinRevision === true}
               conRectificados={seccionConRectificados(seccionActual)}
             />
@@ -3153,6 +3163,7 @@ export function Board({
               // sabe nada de accesos. Apagado `sesion` es `null` y el bloque
               // de resetear ni se pinta, así que el valor da igual.
               roles={sesion?.roles ?? []}
+              onVerEquipo={esSupervisor ? () => setVista("equipo") : undefined}
               verComoDireccion={
                 sesion && puedeVerComoDireccion(sesion.roles)
                   ? { activo: verComoDireccion, onCambiar: alternarVerComoDireccion }
@@ -3595,6 +3606,12 @@ export function Board({
         {vista === "metricas" && (
           <div className="min-h-0 flex-1 p-4 bajo:p-3">
             <MetricasView seccion={seccionVista ?? (yo.seccion ?? SECCION_POR_DEFECTO)} operarios={operarios} miId={miId} onAbrirPedido={abrirPedidoPorCodigo} />
+          </div>
+        )}
+
+        {vista === "equipo" && esSupervisor && (
+          <div className="min-h-0 flex-1 p-4 bajo:p-3">
+            <MetricasEquipoView operarios={TODOS_LOS_OPERARIOS} />
           </div>
         )}
 
