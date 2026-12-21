@@ -1,7 +1,7 @@
 [
   {
     "id": "2026-12-21",
-    "hasta": "7c3c63b",
+    "hasta": "f52b940",
     "cambios": [
       {
         "tipo": "nuevo",
@@ -15,6 +15,13 @@
         "titulo": "Las incidencias de planteamiento cuentan en el mes en que se pasó la OF y para quien la finalizó",
         "apartado": "ot",
         "tanda": 2
+      },
+      {
+        "tipo": "mejor",
+        "titulo": "Devolver con fallos marcados es ahora un solo clic",
+        "apartado": "ot",
+        "detalle": "En cada fallo puedes escribir varias cosas, una por línea, y el autor las recibe por separado.",
+        "tanda": 3
       }
     ]
   },
