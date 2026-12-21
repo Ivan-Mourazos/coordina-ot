@@ -27,7 +27,7 @@ describe("detalle de métricas", () => {
     fuentes.movimientos.mockImplementation((desde?: string, hasta?: string) => movs.filter((m) => (!desde || m.at >= desde) && (!hasta || m.at < hasta)));
     fuentes.familias.mockResolvedValue(new Map([["of1", "TOLDO"], ["of2", "LONA"]]));
     // Sin autor en RPS: son de ivan porque las entregó él en Coordina.
-    fuentes.incidencias.mockResolvedValue([{ fecha: "2026-08-15", orden: "of1", familia: "TOLDO" }, { fecha: "2026-09-15", orden: "of2", familia: "LONA" }]);
+    fuentes.incidencias.mockResolvedValue([{ fecha: "2026-08-15", cierre: null, orden: "of1", familia: "TOLDO" }, { fecha: "2026-09-15", cierre: null, orden: "of2", familia: "LONA" }]);
     const r = await GET(new Request("http://localhost/api/metricas?detalle=1&operario=ivan&desde=2026-09-01&hasta=2026-09-30"));
     const datos = await r.json();
     expect(datos.metricas.volumen.ofEntregadas).toBe(1);

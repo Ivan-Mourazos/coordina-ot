@@ -6,9 +6,10 @@ import type { FilaFamiliaNc, NoConformidad, TotalesNc } from "./no-conformidad";
 /** Un error de planteamiento apuntado en RPS sobre una OF. */
 export interface IncidenciaMetricas {
   fecha: string;
+  cierre: string | null;
   orden: string;
   familia: string;
-  /** Código de empleado RPS de quien más fichó de OT en la OF, si se sabe. */
+  /** Código RPS de quien fichó el último bono de la sección en la OF. */
   autor?: string | null;
 }
 /** Una OF que OT cerró en RPS antes de que existiera Coordina. */
@@ -64,6 +65,20 @@ const ENTREGA = new Set(["terminar_planteo", "aprobar_sin_revision"]);
  *  pasada: las incidencias van por orden y su base también. */
 const ordenDe = (ofId: string) => partirOfId(ofId)?.of ?? ofId;
 const enPeriodo = (fecha: string, p: Periodo) => (!p.desde || fecha >= p.desde) && (!p.hasta || fecha <= p.hasta);
+
+/** El pase más reciente hasta el error o, si aún no había pase, el primero posterior. */
+export function fechaDelPase(finalizaciones: readonly string[], fechaIncidencia: string): string {
+  let anterior: string | undefined;
+  let posterior: string | undefined;
+  for (const fecha of finalizaciones) {
+    if (fecha <= fechaIncidencia) {
+      if (!anterior || fecha > anterior) anterior = fecha;
+    } else if (!posterior || fecha < posterior) {
+      posterior = fecha;
+    }
+  }
+  return anterior ?? posterior ?? fechaIncidencia;
+}
 const porCuenta = <T extends { n: number; familia: string }>(a: T, b: T) => b.n - a.n || a.familia.localeCompare(b.familia);
 const ordenCausas = (a: CuentaCausa, b: CuentaCausa) => b.n - a.n || (a.id === null ? 1 : b.id === null ? -1 : a.id - b.id);
 
@@ -137,6 +152,7 @@ export function calcularDetalleMetricas(
   // Quién entregó cada orden por última vez, sin el filtro del periodo: manda
   // para atribuir incidencias y para saber si RPS sobra.
   const autorCoordina = new Map<string, string | null>();
+  const entregasCoordina = new Map<string, string[]>();
   const pasadas = new Map<string, string>();
   const mias = new Set<string>();
   const correcciones = new Set<string>();
@@ -145,7 +161,13 @@ export function calcularDetalleMetricas(
   const todos = [...new Map([...historico, ...movimientos].map((m) => [clave(m), m])).values()].sort((a, b) => a.at.localeCompare(b.at));
   for (const m of todos) {
     if (m.motivo === "terminar_planteo") autores.set(m.ofId, m.operarioId ?? null);
-    if (ENTREGA.has(m.motivo)) autorCoordina.set(ordenDe(m.ofId), m.operarioId ?? null);
+    if (ENTREGA.has(m.motivo)) {
+      const orden = ordenDe(m.ofId);
+      autorCoordina.set(orden, m.operarioId ?? null);
+      const fechas = entregasCoordina.get(orden) ?? [];
+      fechas.push(m.at.slice(0, 10));
+      entregasCoordina.set(orden, fechas);
+    }
     if (["aprobar", "aprobar_corregida", "aprobar_sin_revision", "anular", "recuperar_planteo"].includes(m.motivo)) autores.delete(m.ofId);
     if (!seleccion.has(clave(m))) continue;
     const mes = calendario.get(m.at.slice(0, 7));
@@ -199,14 +221,15 @@ export function calcularDetalleMetricas(
   const delMio = new Map<string, string>();
   const equipoPorMes = new Map<string, Set<string>>();
   for (const i of rps.incidencias ?? []) {
-    if (!enPeriodo(i.fecha, periodo)) continue;
+    const fecha = fechaDelPase(entregasCoordina.get(i.orden) ?? (i.cierre ? [i.cierre] : []), i.fecha);
+    if (!enPeriodo(fecha, periodo)) continue;
     delEquipo.set(i.orden, i.familia);
-    const mesI = i.fecha.slice(0, 7);
+    const mesI = fecha.slice(0, 7);
     equipoPorMes.set(mesI, (equipoPorMes.get(mesI) ?? new Set()).add(i.orden));
     const mia = autorCoordina.has(i.orden) ? autorCoordina.get(i.orden) === yo.id : soyYo(i.autor);
     if (!mia) continue;
     delMio.set(i.orden, i.familia);
-    calendario.get(i.fecha.slice(0, 7))?.incidencias.add(i.orden);
+    calendario.get(mesI)?.incidencias.add(i.orden);
   }
   const antesDeCoordina = (mes: string) => mes < INICIO_METRICAS.slice(0, 7);
   return {

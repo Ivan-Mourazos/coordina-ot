@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextResponse } from "next/server";
 import sql from "mssql";
 import type { RespuestaMetricasEquipo } from "../metricas-equipo";
+import { recursosSql, SECCIONES } from "../secciones";
 
 const f = vi.hoisted(() => ({ fichajes: vi.fn(), pases: vi.fn(), incidencias: vi.fn(), movimientos: vi.fn(), login: true, roles: ["supervisor"] as string[] }));
 vi.mock("../server/metricas-equipo-fuentes", () => ({ leerFichajesEquipo: f.fichajes, leerPasesRpsEquipo: f.pases, leerIncidenciasEquipo: f.incidencias }));
@@ -29,7 +30,7 @@ beforeEach(() => {
   f.roles = ["supervisor"];
   f.fichajes.mockResolvedValue([{ fecha: "2026-09-02", empleado: "120", minutos: 200 }]);
   f.pases.mockResolvedValue([]);
-  f.incidencias.mockResolvedValue([{ fecha: "2026-09-03", orden: "0230001", minutos: 30, familia: "TOLDO FACHADA", subfamilia: null, empleado: "10" }]);
+  f.incidencias.mockResolvedValue([{ fecha: "2026-09-03", cierre: null, orden: "0230001", minutos: 30, familia: "TOLDO FACHADA", subfamilia: null, empleado: "10" }]);
   f.movimientos.mockReturnValue([
     { at: "2026-09-01T08:00:00Z", motivo: "terminar_planteo", ofId: "0230001:5", operarioId: "jaime", observacion: null },
     { at: "2026-09-02T09:00:00Z", motivo: "aprobar", ofId: "0230001:5", operarioId: "tamara", observacion: null },
@@ -107,12 +108,12 @@ describe("/api/metricas-equipo", () => {
 
   it("devuelve solo las incidencias del periodo con el empleado resuelto", async () => {
     f.incidencias.mockResolvedValue([
-      { fecha: "2026-09-03", orden: "0230001", minutos: 30, familia: "TOLDO FACHADA", subfamilia: null, empleado: "10" },
-      { fecha: "2026-10-01", orden: "0230001", minutos: 12, familia: "TOLDO FACHADA", subfamilia: null, empleado: "10" },
+      { fecha: "2026-10-01", cierre: null, orden: "0230001", minutos: 30, familia: "TOLDO FACHADA", subfamilia: null, empleado: "10" },
+      { fecha: "2026-09-03", cierre: "2026-10-02", orden: "0230002", minutos: 12, familia: "TOLDO FACHADA", subfamilia: null, empleado: "10" },
     ]);
     const d: RespuestaMetricasEquipo = await (await pedir("desde=2026-09-01&hasta=2026-09-30")).json();
     expect(d.metricas.incidencias).toEqual([
-      { fecha: "2026-09-03", orden: "0230001", minutos: 30, familia: "TOLDO FACHADA", subfamilia: null, empleado: "120" },
+      { fecha: "2026-09-02", cierre: null, orden: "0230001", minutos: 30, familia: "TOLDO FACHADA", subfamilia: null, empleado: "120" },
     ]);
   });
 
@@ -141,7 +142,7 @@ describe("fuentes RPS de métricas del equipo", () => {
       await leerIncidenciasEquipo(periodo);
       expect(fuente.entradaCache).toHaveBeenCalledWith("metricas-equipo-fichajes", `${clave}|10,181`, `${clave}|10,181`);
       expect(fuente.entradaCache).toHaveBeenCalledWith("metricas-equipo-pases", clave, clave);
-      expect(fuente.entradaCache).toHaveBeenCalledWith("metricas-equipo-incidencias", clave, clave);
+      expect(fuente.entradaCache).toHaveBeenCalledWith("metricas-equipo-incidencias-2", clave, clave);
     }
     await leerFichajesEquipo({ desde: "2026-01-01", hasta: "2026-01-31" }, ["10"]);
     expect(fuente.entradaCache).toHaveBeenLastCalledWith("metricas-equipo-fichajes", "2026-01-01|2026-01-31|10", "2026-01-01|2026-01-31|10");
@@ -157,7 +158,34 @@ describe("fuentes RPS de métricas del equipo", () => {
     expect(consulta).toMatch(/i2\.ResourceType = 1/);
     await leerIncidenciasEquipo(periodo);
     expect(fuente.query.mock.lastCall?.[0]).toMatch(/i2\.ResourceType = 1/);
+    expect(fuente.input).toHaveBeenCalledWith("desde", sql.Date, "2025-12-01");
+    expect(fuente.input).toHaveBeenCalledWith("hasta", sql.Date, "2026-04-03");
     await leerFichajesEquipo(periodo, ["181"]);
     expect(fuente.input).toHaveBeenCalledWith("e0", sql.VarChar(20), "181");
+  });
+
+  it("acota los cierres a las OF con incidencia y busca el último bono en la sección", async () => {
+    const { leerIncidenciasMetricas, leerPasesRps } = await vi.importActual<typeof import("../server/metricas-fuentes")>("../server/metricas-fuentes");
+    const hoy = new Date("2026-10-15T12:00:00Z");
+    vi.useFakeTimers({ now: hoy, toFake: ["Date"] });
+    try {
+      await leerIncidenciasMetricas({ desde: "2026-09-10", hasta: "2026-09-30" }, "diseno");
+      const consulta = fuente.query.mock.lastCall?.[0] as string;
+      expect(consulta).toContain("JOIN OrdenesInc oi ON oi.IDManufacturingOrder = t.IDManufacturingOrder");
+      expect(consulta).toContain("CONVERT(date, c.fin) AS cierre");
+      expect(consulta).toContain(`rm.CodMOResourceMachine IN (${recursosSql(SECCIONES.diseno)})`);
+      expect(consulta).toContain("ORDER BY i2.ImputationDate DESC, i2.EndHour DESC");
+      expect(consulta).not.toContain("TGM_FICHAJES_OT");
+      expect(fuente.input).toHaveBeenCalledWith("desde", sql.Date, "2026-09-08");
+      expect(fuente.input).toHaveBeenCalledWith("hasta", sql.Date, "2026-10-15");
+
+      await leerPasesRps({ desde: "2026-01-01", hasta: "2026-01-31" }, "ot");
+      const pases = fuente.query.mock.lastCall?.[0] as string;
+      expect(pases).toContain(`rm.CodMOResourceMachine IN (${recursosSql(SECCIONES.ot)})`);
+      expect(pases).toContain("ORDER BY i2.ImputationDate DESC, i2.EndHour DESC");
+      expect(pases).not.toContain("TGM_FICHAJES_OT");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

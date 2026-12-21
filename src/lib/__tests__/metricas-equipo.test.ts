@@ -38,6 +38,8 @@ describe("finalizadasCoordina", () => {
     ]);
     expect([...r.conRegistro].sort()).toEqual(["0230001", "0230002", "0230003"]); // registro en Coordina, aunque fuera del periodo
     expect(r.autores.get("0230001")).toBe("jaime");
+    expect(r.aprobaciones.get("0230001")).toEqual(["2026-09-02", "2026-09-04"]);
+    expect(r.aprobaciones.get("0230003")).toEqual(["2026-10-01"]);
   });
 
   it("una aprobación a las 23:30Z cuenta en el día siguiente en Madrid", () => {
@@ -82,16 +84,42 @@ describe("unirPases", () => {
 describe("atribuirIncidencias", () => {
   it("manda el autor de Coordina; sin registro, el de RPS", () => {
     const inc: IncidenciaEquipo[] = [
-      { fecha: "2026-09-10", orden: "A", minutos: 30, familia: "TOLDO FACHADA", subfamilia: "REPARACIONES", empleado: "10" },
-      { fecha: "2026-08-10", orden: "B", minutos: 12, familia: "SUMINISTRO", subfamilia: null, empleado: "170" },
+      { fecha: "2026-09-10", cierre: null, orden: "A", minutos: 30, familia: "TOLDO FACHADA", subfamilia: "REPARACIONES", empleado: "10" },
+      { fecha: "2026-08-10", cierre: null, orden: "B", minutos: 12, familia: "SUMINISTRO", subfamilia: null, empleado: "170" },
     ];
-    const r = atribuirIncidencias(inc, new Map([["A", "jaime"]]), cod);
+    const r = atribuirIncidencias(inc, new Map([["A", "jaime"]]), new Map(), cod);
     expect(r.map((i) => i.empleado)).toEqual(["120", "170"]);
   });
 
-  it.each([null, "sin-codigo"])("conserva el empleado de RPS si Coordina da %s", (autor) => {
-    const inc: IncidenciaEquipo = { fecha: "2026-09-10", orden: "A", minutos: 30, familia: "OT", subfamilia: null, empleado: "10" };
-    expect(atribuirIncidencias([inc], new Map([["A", autor]]), cod)).toEqual([inc]);
+  it("cuenta en noviembre por aprobación de Coordina o por cierre RPS", () => {
+    const periodo = { desde: "2026-11-01", hasta: "2026-11-30" };
+    const coordina = finalizadasCoordina([
+      mov("2026-11-27T23:30:00Z", "aprobar_sin_revision", "A:5", "jaime"),
+    ], periodo, cod);
+    const inc = { fecha: "2026-12-03", cierre: "2026-12-01", orden: "A", minutos: 30, familia: "OT", subfamilia: null, empleado: "10" };
+    const incidencias = atribuirIncidencias([inc, { ...inc, orden: "B", cierre: "2026-11-29" }], coordina.autores, coordina.aprobaciones, cod);
+    const r = calcularMetricasEquipo({
+      fichajes: [], pases: coordina.pases, incidencias, tecnicos: ["10", "120"], periodo, agrupar: "mes",
+    });
+    expect(r.incidencias.map((i) => [i.fecha, i.empleado])).toEqual([["2026-11-28", "120"], ["2026-11-29", "10"]]);
+    expect(r.general[0]).toMatchObject({ clave: "2026-11", incidencias: 2, minutosIncidencia: 60 });
+  });
+
+  it("conserva el empleado de RPS si Coordina no tiene autor", () => {
+    const inc = { fecha: "2026-09-10", cierre: null, orden: "A", minutos: 30, familia: "OT", subfamilia: null, empleado: "10" };
+    expect(atribuirIncidencias([inc], new Map([["A", null]]), new Map(), cod)).toEqual([inc]);
+  });
+
+  it("la incidencia de un autor de Coordina sin código RPS cuenta en otros", () => {
+    const inc = { fecha: "2026-09-10", cierre: null, orden: "A", minutos: 30, familia: "OT", subfamilia: null, empleado: "10" };
+    const incidencias = atribuirIncidencias([inc], new Map([["A", "sin-codigo"]]), new Map(), cod);
+    const r = calcularMetricasEquipo({
+      fichajes: [], pases: [], incidencias, tecnicos: ["10"],
+      periodo: { desde: "2026-09-01", hasta: "2026-09-30" }, agrupar: "mes",
+    });
+    expect(r.incidencias[0].empleado).toBeNull();
+    expect(r.otros).toMatchObject({ incidencias: 1, minutosIncidencia: 30 });
+    expect(r.total.incidencias).toBe(0);
   });
 });
 
@@ -108,9 +136,9 @@ describe("calcularMetricasEquipo", () => {
     { fecha: "2026-01-07", orden: "C", empleado: null },
   ];
   const incidencias: IncidenciaEquipo[] = [
-    { fecha: "2026-01-08", orden: "A", minutos: 30, familia: "TOLDO FACHADA", subfamilia: "REPARACIONES", empleado: "10" },
-    { fecha: "2026-01-08", orden: "A", minutos: 10, familia: "TOLDO FACHADA", subfamilia: "REPARACIONES", empleado: "10" },
-    { fecha: "2026-01-09", orden: "D", minutos: 5, familia: "SUMINISTRO", subfamilia: null, empleado: null },
+    { fecha: "2026-01-08", cierre: null, orden: "A", minutos: 30, familia: "TOLDO FACHADA", subfamilia: "REPARACIONES", empleado: "10" },
+    { fecha: "2026-01-08", cierre: null, orden: "A", minutos: 10, familia: "TOLDO FACHADA", subfamilia: "REPARACIONES", empleado: "10" },
+    { fecha: "2026-01-09", cierre: null, orden: "D", minutos: 5, familia: "SUMINISTRO", subfamilia: null, empleado: null },
   ];
   const r = calcularMetricasEquipo({ fichajes, pases, incidencias, tecnicos: ["10", "120"], periodo, agrupar: "dia" });
 

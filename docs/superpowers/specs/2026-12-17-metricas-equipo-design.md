@@ -57,9 +57,9 @@ el análisis de bonos improductivos del taller.
   (`INCIDENCIAS.ot` en `metricas-fuentes.ts`).
   - **Número** = OF distintas con incidencia en el día.
   - **Minutos** = suma del tiempo improductivo de esos bonos.
-  - Se atribuye al autor de la última aprobación de Coordina si tiene código
-    de RPS. En otro caso se conserva el empleado que devuelve RPS, el del
-    último bono de OT. Los casos sin autor cuentan en «Otros».
+  - Cuenta en el último pase de la OF hasta el error o en el primero posterior. Se usan las aprobaciones de Coordina o el cierre de RPS y, si falta el pase, el día del error.
+  - Se atribuye al autor de la última aprobación de Coordina. Si no hay autor en Coordina, se usa quien fichó el último bono no improductivo de OT.
+  - Si el autor de Coordina carece de código RPS, la incidencia va a «Otros».
   - Familia y subfamilia, de RPS (`GENProductSubFamily`, como en `familia.ts`).
 - **% de incidencias de un técnico** = sus OF con incidencia ÷ sus OF pasadas
   del periodo.

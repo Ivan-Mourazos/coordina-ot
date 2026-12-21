@@ -1,7 +1,7 @@
 import type { MovimientoRegistrado } from "./metricas";
 import { partesLocales, partirOfId } from "./bonos";
 import { FESTIVOS } from "./horario-laboral";
-import { COORDINA_EN_USO } from "./metricas-personales";
+import { COORDINA_EN_USO, fechaDelPase } from "./metricas-personales";
 
 // ─── Métricas del equipo (para el supervisor de OT) ─────────────────────────
 // Ver docs/superpowers/specs/2026-12-17-metricas-equipo-design.md. Aquí no hay
@@ -11,7 +11,7 @@ export const JORNADA_MIN = 450;
 export type Agrupar = "dia" | "semana" | "mes";
 export interface FichajeDia { fecha: string; empleado: string; minutos: number }
 export interface PaseEquipo { fecha: string; orden: string; empleado: string | null }
-export interface IncidenciaEquipo { fecha: string; orden: string; minutos: number; familia: string; subfamilia: string | null; empleado: string | null }
+export interface IncidenciaEquipo { fecha: string; cierre: string | null; orden: string; minutos: number; familia: string; subfamilia: string | null; empleado: string | null }
 // ─── Contrato con la vista (fijado el 21/12/2026; cambiarlo en los dos lados) ──
 /** Un punto de la serie. `eficiencia` (min/OF) es null si no hubo OF o no
  *  hubo minutos fichados: «0 min/OF» se leería como rendimiento perfecto. */
@@ -32,8 +32,8 @@ export interface MetricasEquipo {
    *  autor. `empleado: "otros"`, sin minutos: sus fichajes no se leen. */
   otros: ResumenTecnico;
   familias: FamiliaIncidencias[];
-  /** Las incidencias del periodo, una fila por OF y día, para filtrar por
-   *  familia/subfamilia y ver el detalle en la vista. */
+  /** Las incidencias del periodo, fechadas en el pase de la OF, para filtrar
+   *  por familia/subfamilia y ver el detalle en la vista. */
   incidencias: IncidenciaEquipo[];
   /** Laborables de lunes a viernes que son festivo de empresa (YYYY-MM-DD). */
   festivos: string[];
@@ -63,14 +63,15 @@ export function claveDe(fecha: string, agrupar: Agrupar): string {
   return fecha;
 }
 
-/** Pases del periodo y autor de la última aprobación de cada orden en el
- *  histórico completo, para atribuir incidencias. */
+/** Pases del periodo, fechas de todas las aprobaciones y autor de la última
+ *  aprobación de cada orden en el histórico completo. */
 export function finalizadasCoordina(
   historico: readonly MovimientoRegistrado[],
   periodo: { desde: string; hasta: string },
   codigoRps: (operarioId: string) => string | null,
-): { pases: PaseEquipo[]; conRegistro: Set<string>; autores: Map<string, string | null> } {
+): { pases: PaseEquipo[]; conRegistro: Set<string>; autores: Map<string, string | null>; aprobaciones: Map<string, string[]> } {
   const autores = new Map<string, string | null>();
+  const aprobaciones = new Map<string, string[]>();
   const conRegistro = new Set<string>();
   const entregas = new Map<string, string | null>();
   const ultima = new Map<string, PaseEquipo>();
@@ -82,11 +83,14 @@ export function finalizadasCoordina(
       conRegistro.add(orden);
       autores.set(orden, autor);
       const { fecha } = partesLocales(Date.parse(m.at));
+      const fechas = aprobaciones.get(orden) ?? [];
+      fechas.push(fecha);
+      aprobaciones.set(orden, fechas);
       if (dentro(fecha, periodo)) ultima.set(orden, { fecha, orden, empleado: autor ? codigoRps(autor) : null });
     }
   }
   const pases = [...ultima.values()].sort((a, b) => a.fecha.localeCompare(b.fecha) || a.orden.localeCompare(b.orden));
-  return { pases, conRegistro, autores };
+  return { pases, conRegistro, autores, aprobaciones };
 }
 
 export function unirPases(coordina: readonly PaseEquipo[], rps: readonly PaseEquipo[], conRegistro: ReadonlySet<string>): PaseEquipo[] {
@@ -96,12 +100,14 @@ export function unirPases(coordina: readonly PaseEquipo[], rps: readonly PaseEqu
 export function atribuirIncidencias(
   incidencias: readonly IncidenciaEquipo[],
   autores: ReadonlyMap<string, string | null>,
+  aprobaciones: ReadonlyMap<string, readonly string[]>,
   codigoRps: (operarioId: string) => string | null,
 ): IncidenciaEquipo[] {
   return incidencias.map((i) => {
     const autor = autores.get(i.orden);
-    const empleado = autor ? codigoRps(autor) : null;
-    return empleado === null ? i : { ...i, empleado };
+    const empleado = autor != null ? codigoRps(autor) : i.empleado;
+    const fecha = fechaDelPase(aprobaciones.get(i.orden) ?? (i.cierre ? [i.cierre] : []), i.fecha);
+    return { ...i, fecha, empleado };
   });
 }
 

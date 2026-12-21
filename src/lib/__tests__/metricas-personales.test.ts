@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { calcularDetalleMetricas, contarDevueltas, contarEntregas, type IncidenciaMetricas, type PaseRps } from "../metricas-personales";
+import { calcularDetalleMetricas, contarDevueltas, contarEntregas, fechaDelPase, type IncidenciaMetricas, type PaseRps } from "../metricas-personales";
 import type { MovimientoRegistrado } from "../metricas";
 
 const mov = (dia: string, motivo: string, operarioId = "ivan", ofId = "of1"): MovimientoRegistrado => ({ at: `2026-${dia}T10:00:00Z`, motivo, operarioId, ofId, observacion: null });
@@ -9,6 +9,18 @@ const yo = { id: "ivan", codigoRps: "146" };
 const sinRps = { incidencias: [] as IncidenciaMetricas[], pases: [] as PaseRps[] };
 const calcular = (movs: MovimientoRegistrado[], contexto = movs, incidencias: IncidenciaMetricas[] | null = [], pases: PaseRps[] = []) =>
   calcularDetalleMetricas(movs, contexto, familias, { incidencias, pases }, yo, periodo, ["2026-09", "2026-10"]);
+
+describe("fechaDelPase", () => {
+  it.each([
+    ["una entrega anterior", ["2026-11-28"], "2026-11-28"],
+    ["solo fechas posteriores", ["2026-12-10", "2026-12-04"], "2026-12-04"],
+    ["sin entregas", [], "2026-12-03"],
+    ["varias entregas desordenadas", ["2026-12-07", "2026-11-28", "2026-11-02"], "2026-11-28"],
+    ["una entrega el mismo día", ["2026-12-07", "2026-12-03"], "2026-12-03"],
+  ] as const)("elige la fecha con %s", (_caso, fechas, esperada) => {
+    expect(fechaDelPase(fechas, "2026-12-03")).toBe(esperada);
+  });
+});
 
 describe("mis métricas", () => {
   it("incluye las OF que el autor entrega sin revisión", () => {
@@ -86,12 +98,31 @@ describe("motivo de devolución por familia", () => {
 });
 
 describe("incidencias de planteamiento", () => {
-  const inc = (fecha: string, orden: string, familia = "TOLDO", autor: string | null = null): IncidenciaMetricas => ({ fecha, orden, familia, autor });
+  const inc = (fecha: string, orden: string, familia = "TOLDO", autor: string | null = null): IncidenciaMetricas => ({ fecha, cierre: null, orden, familia, autor });
   const pase = (fecha: string, orden: string, familia = "TOLDO", autor: string | null = "146"): PaseRps => ({ fecha, orden, familia, autor });
   const anio = { desde: "2026-01-01", hasta: "2026-10-31" };
   const meses = ["2026-07", "2026-08", "2026-09", "2026-10"];
   const ofA = "A:1";
   const fam = new Map([[ofA, "TOLDO"], ["B:1", "LONA"]]);
+
+  it("cuenta en noviembre un error de diciembre de una OF entregada en noviembre", () => {
+    const movs = [mov("11-28", "terminar_planteo", "ivan", ofA)];
+    const incidencias = [{ ...inc("2026-12-03", "A", "TOLDO", "999"), cierre: "2026-12-01" }];
+    const noviembre = { desde: "2026-11-01", hasta: "2026-11-30" };
+    const d = calcularDetalleMetricas(movs, movs, fam, { incidencias, pases: [] }, yo, noviembre, ["2026-11"]);
+    expect(d.incidenciasOT).toMatchObject({ total: 1, base: 1 });
+    expect(d.incidenciasMeses).toEqual({ "2026-11": 1 });
+    expect(d.personal.meses[0]).toMatchObject({ mes: "2026-11", entregadas: 1, incidencias: 1 });
+  });
+
+  it("usa el cierre RPS cuando la OF no tiene entrega en Coordina", () => {
+    const incidencias = [{ ...inc("2026-08-03", "X", "LONA", "146"), cierre: "2026-07-28" }];
+    const pases = [pase("2026-07-28", "X", "LONA")];
+    const julio = { desde: "2026-07-01", hasta: "2026-07-31" };
+    const d = calcularDetalleMetricas([], [], fam, { incidencias, pases }, yo, julio, ["2026-07"]);
+    expect(d.incidenciasMeses).toEqual({ "2026-07": 1 });
+    expect(d.personal.meses[0]).toMatchObject({ mes: "2026-07", entregadas: 1, incidencias: 1 });
+  });
 
   it("una OF con varios apuntes es una incidencia; fuera del periodo no cuenta", () => {
     const d = calcular([], [], [inc("2026-09-01", "1"), inc("2026-09-02", "1"), inc("2026-10-01", "1"), inc("2026-08-31", "2"), inc("2026-11-01", "3")]);

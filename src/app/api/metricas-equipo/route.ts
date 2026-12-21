@@ -65,7 +65,7 @@ export async function GET(req: Request) {
     const metricas = calcularMetricasEquipo({
       fichajes,
       pases: unirPases(coordina.pases, pasesRps, coordina.conRegistro),
-      incidencias: atribuirIncidencias(incidenciasRps, coordina.autores, codigoRpsDe),
+      incidencias: atribuirIncidencias(incidenciasRps, coordina.autores, coordina.aprobaciones, codigoRpsDe),
       tecnicos: codigos,
       periodo,
       agrupar,
