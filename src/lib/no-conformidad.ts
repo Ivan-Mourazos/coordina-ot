@@ -107,10 +107,26 @@ export const RESPONSABLES: readonly { id: string; nombre: string; seccion: Secci
 
 const plano = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase();
 
-/** Quiénes del equipo nombra la primera línea de una causa. */
+/** Quiénes del equipo nombra la primera línea de una causa como autores. Si
+ *  Calidad apunta también quién revisó («ADRIAN (Reviso Ivan)», «Tamara,
+ *  revisó Jaime», «Lucía – Revisado por Tamara»), el revisor no se lleva la
+ *  culpa: es de quien planteó (Iván, 21/12/2026, NC010233). Revisor = los
+ *  nombrados tras la primera «revis…»; si tras ella no hay nadie («…, Jaime lo
+ *  había revisado.»), el último nombrado antes, siempre que haya otro. */
 export function quienesEn(linea: string): string[] {
   const t = plano(linea);
-  return RESPONSABLES.filter((r) => r.alias.some((a) => new RegExp(`(^|[^A-Z])${a}([^A-Z]|$)`).test(t))).map((r) => r.id);
+  const donde = (a: string) => t.search(new RegExp(`(^|[^A-Z])${a}([^A-Z]|$)`));
+  const nombrados = RESPONSABLES.flatMap((r) => {
+    const pos = r.alias.map(donde).filter((p) => p >= 0);
+    return pos.length ? [{ id: r.id, pos: Math.min(...pos) }] : [];
+  });
+  const marca = t.search(/REVIS/);
+  if (marca < 0) return nombrados.map((n) => n.id);
+  const antes = nombrados.filter((n) => n.pos < marca);
+  const despues = nombrados.filter((n) => n.pos > marca);
+  const revisores = despues.length ? despues
+    : antes.length > 1 ? [antes.reduce((a, b) => (b.pos > a.pos ? b : a))] : [];
+  return nombrados.filter((n) => !revisores.includes(n)).map((n) => n.id);
 }
 
 /** ¿Es una causa nuestra? El tipo «ERROR EN PLANTEAMIENDO O DISEÑO GRAFICO»,

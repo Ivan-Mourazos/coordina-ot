@@ -87,6 +87,29 @@ describe("quienesEn: a quién nombra la primera línea de una causa", () => {
   it("solo palabras enteras: «SEBASTIAN» no es Iván", () => {
     expect(quienesEn("SEBASTIAN")).toEqual([]);
   });
+
+  // Calidad apunta a veces quién revisó: la culpa es de quien planteó, no del
+  // revisor (NC010233, AR.26.05589: «ADRIAN (Reviso Ivan)» salía como de Iván).
+  it("el revisor no cuenta: solo quien planteó", () => {
+    expect(quienesEn("ADRIAN (Reviso Ivan)")).toEqual(["adrian"]);
+    expect(quienesEn("IVAN (revision Tamara)")).toEqual(["ivan"]);
+    expect(quienesEn("LUCIA  y Revision TAMARA")).toEqual(["lucia"]);
+    expect(quienesEn("Lucía Guillín – Revisado por Tamara")).toEqual(["lucia"]);
+    expect(quienesEn("Tamara revisado por Lucía Guillín.")).toEqual(["tamara"]);
+    expect(quienesEn("Tamara revisó Ángel,")).toEqual(["tamara"]);
+    expect(quienesEn("Jaime, revisó Alberto.")).toEqual(["jaime"]);
+    expect(quienesEn("Jaime revisó el planteamiento Alberto.")).toEqual(["jaime"]);
+    expect(quienesEn("Jaime plantea el techo sin la medida del contorno y es revisado por Alberto.")).toEqual(["jaime"]);
+  });
+
+  it("revisor nombrado antes de «revisó» al final de la frase", () => {
+    expect(quienesEn("Tamara lo había planteado de 221 cm., Jaime lo había revisado.")).toEqual(["tamara"]);
+    expect(quienesEn("Tamara se olvidó poner que era X2, Alberto tampoco lo detectó cuando lo revisó.")).toEqual(["tamara"]);
+  });
+
+  it("con una sola persona, «revisión» en la frase no le quita la culpa", () => {
+    expect(quienesEn("Jaime se equivocó al anotar la medida. No recuerda haberla entregado para su revisión.")).toEqual(["jaime"]);
+  });
 });
 
 describe("partirCausa", () => {
