@@ -72,6 +72,15 @@ export function esSoloLectura(roles: readonly RolAcceso[], verComoDireccion: boo
   return verComoDireccion && roles.includes("direccion");
 }
 
+/** Métricas del equipo: SOLO Ángel e Iván (21/12/2026), aunque haya más
+ *  supervisores (Cris). Compara a cada técnico con los demás. Una sola regla
+ *  para la pantalla, el menú y /api/metricas-equipo. */
+const VEN_METRICAS_EQUIPO = new Set(["angel", "ivan"]);
+
+export function puedeVerMetricasEquipo(p: { id: string; roles: readonly RolAcceso[] }): boolean {
+  return p.roles.includes("supervisor") && VEN_METRICAS_EQUIPO.has(p.id);
+}
+
 /** Quién ve el interruptor «Ver como Dirección»: quien puede trabajar Y mirar
  *  como Dirección. Hoy solo Iván, mientras se desarrolla. */
 export function puedeVerComoDireccion(roles: readonly RolAcceso[]): boolean {

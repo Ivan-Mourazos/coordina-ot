@@ -46,7 +46,7 @@ import { SeccionEnObras } from "./SeccionEnObras";
 import { IdentityGate } from "./IdentityGate";
 import type { Yo } from "./LoginGate";
 import { SoloLecturaNotasProvider, SoloLecturaProvider } from "./SoloLectura";
-import { esSoloLectura, puedeEscribirNotas, puedeVerComoDireccion } from "@/lib/personas";
+import { esSoloLectura, puedeEscribirNotas, puedeVerComoDireccion, puedeVerMetricasEquipo } from "@/lib/personas";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { CasillaFila } from "./CasillaFila";
 import { MiFichaje } from "./MiFichaje";
@@ -409,10 +409,10 @@ export function Board({
   };
   // Apagado no hay sesión ni roles: nadie es de solo lectura.
   const soloLectura = loginActivo && !!sesion && esSoloLectura(sesion.roles, verComoDireccion);
-  // Métricas del equipo, solo supervisores (Ángel, 17/12/2026). Apagado el
-  // login no hay roles y no sale: compara a cada técnico con los demás. La
-  // protección de verdad la pone /api/metricas-equipo.
-  const esSupervisor = !!sesion?.roles.includes("supervisor");
+  // Métricas del equipo, solo Ángel e Iván (21/12/2026). Apagado el login no
+  // hay sesión y no sale: compara a cada técnico con los demás. La protección
+  // de verdad la pone /api/metricas-equipo.
+  const esSupervisor = !!sesion && puedeVerMetricasEquipo(sesion);
   // Un ESPECTADOR no tiene sitio en el tablero (Carlos, Esteban). Iván mirando
   // como Dirección sí lo tiene, pero se le trata igual para ver lo mismo.
   const espectador = soloLectura;

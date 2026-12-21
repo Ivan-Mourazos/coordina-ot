@@ -5,6 +5,7 @@ import { leerFichajesEquipo, leerIncidenciasEquipo, leerPasesRpsEquipo } from "@
 import { leerMovimientosMetricas } from "@/lib/server/estado-db";
 import { codigoRpsDe, operariosDeSeccion } from "@/lib/server/operarios";
 import { exigir, loginActivo, soloConSesion } from "@/lib/server/sesion";
+import { puedeVerMetricasEquipo } from "@/lib/personas";
 import { hoyISO } from "@/lib/types";
 
 // ─── /api/metricas-equipo ────────────────────────────────────────────────────
@@ -28,6 +29,8 @@ export async function GET(req: Request) {
   if (loginActivo()) {
     const yo = exigir(req, "supervisor");
     if (yo instanceof NextResponse) return yo;
+    // Supervisor no basta: solo Ángel e Iván (21/12/2026).
+    if (!puedeVerMetricasEquipo(yo)) return NextResponse.json({ error: "No tienes acceso" }, { status: 403 });
   } else {
     const corte = soloConSesion(req);
     if (corte) return corte;

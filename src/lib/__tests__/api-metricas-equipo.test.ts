@@ -4,7 +4,7 @@ import sql from "mssql";
 import type { RespuestaMetricasEquipo } from "../metricas-equipo";
 import { recursosSql, SECCIONES } from "../secciones";
 
-const f = vi.hoisted(() => ({ fichajes: vi.fn(), pases: vi.fn(), incidencias: vi.fn(), movimientos: vi.fn(), login: true, roles: ["supervisor"] as string[] }));
+const f = vi.hoisted(() => ({ fichajes: vi.fn(), pases: vi.fn(), incidencias: vi.fn(), movimientos: vi.fn(), login: true, roles: ["supervisor"] as string[], id: "angel" }));
 vi.mock("../server/metricas-equipo-fuentes", () => ({ leerFichajesEquipo: f.fichajes, leerPasesRpsEquipo: f.pases, leerIncidenciasEquipo: f.incidencias }));
 vi.mock("../server/estado-db", () => ({ leerMovimientosMetricas: f.movimientos }));
 const fuente = vi.hoisted(() => ({ entradaCache: vi.fn(), input: vi.fn(), query: vi.fn() }));
@@ -20,7 +20,7 @@ vi.mock("../server/cache-disco", () => ({
 vi.mock("../server/sesion", () => ({
   loginActivo: () => f.login,
   soloConSesion: () => null,
-  exigir: (_req: Request, rol?: string) => (rol && !f.roles.includes(rol) ? NextResponse.json({ error: "no" }, { status: 403 }) : { id: "angel", roles: f.roles }),
+  exigir: (_req: Request, rol?: string) => (rol && !f.roles.includes(rol) ? NextResponse.json({ error: "no" }, { status: 403 }) : { id: f.id, roles: f.roles }),
 }));
 import { GET } from "@/app/api/metricas-equipo/route";
 
@@ -28,6 +28,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   f.login = true;
   f.roles = ["supervisor"];
+  f.id = "angel";
   f.fichajes.mockResolvedValue([{ fecha: "2026-09-02", empleado: "120", minutos: 200 }]);
   f.pases.mockResolvedValue([]);
   f.incidencias.mockResolvedValue([{ fecha: "2026-09-03", cierre: null, orden: "0230001", minutos: 30, familia: "TOLDO FACHADA", subfamilia: null, empleado: "10" }]);
@@ -43,6 +44,11 @@ const pedir = (q: string) => GET(new Request(`http://localhost/api/metricas-equi
 describe("/api/metricas-equipo", () => {
   it("403 a quien no es supervisor", async () => {
     f.roles = ["tecnico"];
+    expect((await pedir("desde=2026-09-01&hasta=2026-09-30")).status).toBe(403);
+  });
+
+  it("403 a un supervisor que no es Ángel ni Iván", async () => {
+    f.id = "cris";
     expect((await pedir("desde=2026-09-01&hasta=2026-09-30")).status).toBe(403);
   });
 
