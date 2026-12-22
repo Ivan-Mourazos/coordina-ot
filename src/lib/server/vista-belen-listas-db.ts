@@ -1116,7 +1116,7 @@ async function tiemposAbiertos(pool: sql.ConnectionPool): Promise<FilaLista[]> {
  *  queda cantidad por albaranar y la línea sigue abierta (las cumplimentadas
  *  sin enviar tienen PendingDelivery = 0 y no esperan nada). */
 const LINEAS_DE_FORMA = (formas: string) => `
-    SELECT l.IDOrderLine, l.IDOrder, lc.IDFormaEntrega AS forma, l.Quantity, l.DeliveredQuantity,
+    SELECT l.IDOrderLine, l.IDOrder, l.IDManufacturingOrder, l.IDWarehouse, lc.IDFormaEntrega AS forma, l.Quantity, l.DeliveredQuantity,
            l.ReceptionDemandDate, ISNULL(ad.Type, 0) AS tipoArticulo,
            CASE WHEN l.DeliveredQuantity < l.Quantity AND l.PendingDelivery = 1 THEN 1 ELSE 0 END AS falta
     INTO #lineas
@@ -1253,12 +1253,21 @@ const ALMACEN_DEL_PEDIDO = `
 // eran de antes, casi ninguno con WF: se recogieron sin apuntarlo. El WF se
 // lee de esos mismos 90 días.
 const DIAS_SIN_RECOGER = 90;
+// Traspaso a la delegación (Belén, 22/12/2026): lo apunta el WF «TRASPASO
+// DELEGACIONES», que mueve la OF de Expediciones a Santiago o Bergondo y deja
+// su número en DocumentGenerated. Va por línea: puede haberse traspasado solo
+// una parte («6/7», delante para que no se corte; cuentan las líneas con OF, las únicas que admite el WF).
+// Se enseña el destino del movimiento, no el almacén del pedido: a veces no
+// coinciden (AR.26.05866). «Sin traspaso» = la línea va a una delegación y
+// nadie hizo el WF: pasa en 3 de cada 4 pedidos, también en los ya entregados.
+const DELEGACIONES = "'001-2', '001-3'";
 const SQL_NAVE = `
     SET NOCOUNT ON;
     IF OBJECT_ID('tempdb..#lineas') IS NOT NULL DROP TABLE #lineas;
     IF OBJECT_ID('tempdb..#albaranes') IS NOT NULL DROP TABLE #albaranes;
     IF OBJECT_ID('tempdb..#salidas') IS NOT NULL DROP TABLE #salidas;
     IF OBJECT_ID('tempdb..#wf') IS NOT NULL DROP TABLE #wf;
+    IF OBJECT_ID('tempdb..#traspasos') IS NOT NULL DROP TABLE #traspasos;
     ${LINEAS_DE_FORMA("'001-03', '001-04'")}
     ${ALBARANES_DE_LAS_LINEAS}
     -- IDEntity no tiene índice: se filtra antes por fecha (cruzarlo sin más
@@ -1283,8 +1292,25 @@ const SQL_NAVE = `
     WHERE t.CodCompany = '001' AND w.Description = 'ENTREGA MERCANCIA CLIENTE'
       AND t.CreationDate >= DATEADD(day, -${DIAS_SIN_RECOGER}, CONVERT(date, GETDATE()))
     GROUP BY t.WorkflowInstanceID;
+    -- El último traspaso de cada OF (MovementType 1 = entrada en el destino).
+    SELECT mo.IDManufacturingOrder, m.IDWarehouse AS destino, m.MovementDate AS fecha,
+           ROW_NUMBER() OVER (PARTITION BY mo.IDManufacturingOrder ORDER BY m.MovementDate DESC, m.CreationTimestamp DESC) AS n
+    INTO #traspasos
+    FROM dbo.STKWarehouseMovement m
+    JOIN dbo.STKMovementType t ON t.IDMovementType = m.IDMovementType AND t.CodMovementType = '3'
+    JOIN dbo.CPRManufacturingOrder mo ON mo.CodManufacturingOrder = m.DocumentGenerated AND mo.CodCompany = '001'
+    WHERE m.CodCompany = '001' AND m.MovementType = 1 AND m.IDWarehouse IN (${DELEGACIONES})
+      AND m.MovementDate >= DATEADD(year, -1, CONVERT(date, GETDATE()))
+      AND m.Comment LIKE 'Traspaso entre delegaciones por WF%';
 
-    WITH linea AS (
+    WITH traspaso AS (
+      SELECT li.IDOrder, COUNT(*) AS lineas, COUNT(t.destino) AS hechas, MAX(t.fecha) AS fecha,
+             MIN(t.destino) AS destino1, MAX(t.destino) AS destino2
+      FROM #lineas li
+      LEFT JOIN #traspasos t ON t.IDManufacturingOrder = li.IDManufacturingOrder AND t.n = 1
+      WHERE li.IDManufacturingOrder IS NOT NULL AND (li.IDWarehouse IN (${DELEGACIONES}) OR t.destino IS NOT NULL)
+      GROUP BY li.IDOrder),
+    linea AS (
       SELECT li.IDOrder, li.forma, li.falta, li.ReceptionDemandDate, li.DeliveredQuantity,
              CASE WHEN li.forma <> '001-04' THEN 'albaran'
                   WHEN li.tipoArticulo IN (1, 2, 3) THEN 'salida' ELSE 'wf' END AS como,
@@ -1324,7 +1350,14 @@ const SQL_NAVE = `
            r.entregado,
            CASE WHEN a.IDOrder IS NULL THEN 'Sin albarán' ELSE 'Sin recoger' END AS sinEntrega,
            a.CodDeliveryNote AS albaran, a.DeliveryNoteDate AS fechaAlbaran,
-           w.quien, w.obs, r.solicitada, alm.almacen,
+           w.quien, w.obs, r.solicitada, alm.almacen, tr.fecha AS traspaso,
+           CASE WHEN tr.hechas = 0 THEN 'Sin traspaso'
+                ELSE CASE WHEN tr.hechas < tr.lineas
+                          THEN CAST(tr.hechas AS varchar(5)) + '/' + CAST(tr.lineas AS varchar(5)) + ' · ' ELSE '' END
+                     + CASE WHEN tr.destino1 <> tr.destino2 THEN 'Santiago y Bergondo'
+                            WHEN tr.destino1 = '001-2' THEN 'Santiago'
+                            WHEN tr.destino1 = '001-3' THEN 'Bergondo' END
+                END AS traspasadoA,
            CASE WHEN r.albaranadas = 0 THEN 'Pendiente'
                 WHEN r.sinRecoger > 0 THEN 'Sin recoger'
                 WHEN r.faltan > 0 THEN 'Parcial'
@@ -1335,12 +1368,13 @@ const SQL_NAVE = `
     LEFT JOIN dbo.FACCustomer c ON c.IDCustomer = o.IDCustomer
     LEFT JOIN albaran a ON a.IDOrder = p.IDOrder AND a.n = 1
     LEFT JOIN apunte w ON w.IDOrder = p.IDOrder AND w.n = 1
+    LEFT JOIN traspaso tr ON tr.IDOrder = p.IDOrder
     ${ALMACEN_DEL_PEDIDO}
     ORDER BY CASE WHEN a.IDOrder IS NULL THEN 0 ELSE 1 END,
              CASE WHEN a.IDOrder IS NULL AND r.solicitada IS NULL THEN 1 ELSE 0 END,
              CASE WHEN a.IDOrder IS NULL THEN r.solicitada END,
              r.entregado DESC, o.CodOrder;
-    DROP TABLE #lineas; DROP TABLE #albaranes; DROP TABLE #salidas; DROP TABLE #wf;`;
+    DROP TABLE #lineas; DROP TABLE #albaranes; DROP TABLE #salidas; DROP TABLE #wf; DROP TABLE #traspasos;`;
 
 // ─── El registro ─────────────────────────────────────────────────────────────
 

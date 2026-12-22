@@ -39,6 +39,27 @@ function haceCuanto(iso: string): string {
   return `a las ${new Date(iso).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" })}`;
 }
 
+/** El valor de la celda y, si la columna lo pide, su segunda línea en gris. */
+function CeldaConDetalle({ col, fila }: { col: ColumnaLista; fila: FilaLista }) {
+  const detalle = col.debajo ? fila[col.debajo] : null;
+  const vacia = fila[col.clave] == null || fila[col.clave] === "";
+  if (detalle == null || detalle === "") return <Celda col={col} valor={fila[col.clave]} fila={fila} />;
+  // Sin valor ni sustituto, el detalle basta: nada de «—» encima.
+  if (vacia && !(col.siVacia && fila[col.siVacia])) return <span className="text-text-muted">{detalle}</span>;
+  return (
+    <>
+      <Celda col={col} valor={fila[col.clave]} fila={fila} />
+      <span className="block truncate text-[12px] leading-tight text-text-muted">{detalle}</span>
+    </>
+  );
+}
+
+/** Lo que se lee al pasar el ratón: las fechas se ven enteras; el resto puede ir cortado. */
+function tituloCelda(c: ColumnaLista, f: FilaLista): string | undefined {
+  const valor = f[c.clave] != null ? (c.tipo !== "fecha" ? f[c.clave] : null) : c.siVacia ? f[c.siVacia] : null;
+  return [valor, c.debajo ? f[c.debajo] : null].filter((v) => v != null && v !== "").join(" · ") || undefined;
+}
+
 function Celda({ col, valor, fila }: { col: ColumnaLista; valor: string | number | null | undefined; fila: FilaLista }) {
   if (valor === null || valor === undefined || valor === "") {
     const sustituto = col.siVacia ? fila[col.siVacia] : null;
@@ -310,7 +331,7 @@ export function TablaListaBelen({
                         <td
                           key={c.clave}
                           className={`truncate px-2.5 py-1.5 align-top first:pl-4 last:pr-4 ${c.tipo === "numero" ? "text-right" : ""}`}
-                          title={f[c.clave] != null && c.tipo !== "fecha" ? String(f[c.clave]) : c.siVacia && f[c.siVacia] != null ? String(f[c.siVacia]) : undefined}
+                          title={tituloCelda(c, f)}
                         >
                           {/* La primera columna es la que se alcanza con el
                               teclado; la fila entera responde al ratón. */}
@@ -327,7 +348,7 @@ export function TablaListaBelen({
                               <Celda col={c} valor={f[c.clave]} fila={f} />
                             </button>
                           ) : (
-                            <Celda col={c} valor={f[c.clave]} fila={f} />
+                            <CeldaConDetalle col={c} fila={f} />
                           )}
                         </td>
                       ))}

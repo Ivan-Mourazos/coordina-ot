@@ -48,6 +48,10 @@ export interface ColumnaLista {
   /** Campo de la fila que se enseña, en gris, cuando esta columna viene
    *  vacía: en «Pedidos con OE», «Hoja almacén» donde no hay OF. */
   siVacia?: string;
+  /** Campo que se enseña en gris en una segunda línea, dentro de la misma
+   *  celda: para lo que acompaña al dato y no cabe como columna (la tabla no
+   *  tiene scroll). El buscador también lo encuentra. */
+  debajo?: string;
 }
 
 export interface DefLista {
@@ -437,7 +441,7 @@ export const LISTAS_BELEN: readonly DefLista[] = [
     // SQL_NAVE (David, 03/12/2026).
     id: "nave",
     label: "Pedidos recoge/instala en nave",
-    explica: "Pedidos con líneas que recoge el cliente o se instalan en la nave: los que faltan y los entregados en los últimos 60 días. Instalar en nave, el día del albarán; recoger, el día que la mercancía sale del almacén al apuntar la entrega. «Sin recoger»: tiene albarán de los últimos 90 días y aún no ha salido todo.",
+    explica: "Pedidos con líneas que recoge el cliente o se instalan en la nave: los que faltan y los entregados en los últimos 60 días. Instalar en nave, el día del albarán; recoger, el día que la mercancía sale del almacén al apuntar la entrega (debajo, quién la apuntó). «Sin recoger»: tiene albarán de los últimos 90 días y aún no ha salido todo. «Traspaso»: el día que se apuntó en RPS el traspaso a la delegación («1/2»: solo una de sus dos líneas); «Sin traspaso», nadie lo apuntó.",
     filtro: { clave: "forma", titulo: "Forma" },
     filtro2: { clave: "almacen", titulo: "Almacén" },
     columnas: [
@@ -445,10 +449,12 @@ export const LISTAS_BELEN: readonly DefLista[] = [
       { clave: "cliente", titulo: "Cliente", largo: true },
       { clave: "forma", titulo: "Forma" },
       // La primera fecha es la del filtro «desde/hasta».
-      { clave: "entregado", titulo: "Entregado", tipo: "fecha", siVacia: "sinEntrega" },
+      // Debajo, quién apuntó la entrega: como columna aparte, con «Traspaso»
+      // el cliente se quedaba sin sitio a 1366 px.
+      { clave: "entregado", titulo: "Entregado", tipo: "fecha", siVacia: "sinEntrega", debajo: "quien" },
       { clave: "albaran", titulo: "Albarán" },
       { clave: "fechaAlbaran", titulo: "F. albarán", tipo: "fecha" },
-      { clave: "quien", titulo: "Apuntó" },
+      { clave: "traspaso", titulo: "Traspaso", tipo: "fecha", debajo: "traspasadoA" },
       { clave: "obs", titulo: "Observaciones", largo: true },
       { clave: "estado", titulo: "Estado", tipo: "estado" },
     ],
@@ -538,7 +544,7 @@ export function filtrarLista(filas: readonly FilaLista[], def: DefLista, f: Filt
       if (f.hasta && v > f.hasta) return false;
     }
     if (!palabras.length) return true;
-    const todo = sinTildes(def.columnas.map((c) => String(fila[c.clave] ?? "")).join(" "));
+    const todo = sinTildes(def.columnas.flatMap((c) => [fila[c.clave], c.debajo ? fila[c.debajo] : null]).map((v) => String(v ?? "")).join(" "));
     return palabras.every((p) => todo.includes(p));
   });
   const orden = f.orden;

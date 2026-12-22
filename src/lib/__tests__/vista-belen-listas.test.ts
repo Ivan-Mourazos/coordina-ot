@@ -246,6 +246,24 @@ describe("el segundo desplegable (nave: «Forma» y «Almacén»)", () => {
   });
 });
 
+describe("la segunda línea de la celda (nave: el destino del traspaso)", () => {
+  const def = LISTAS_BELEN.find((l) => l.id === "nave")!;
+  const filas = [
+    { clave: "1", of: null, pedido: "AR.1", traspaso: "2026-12-09", traspasadoA: "1/2 · Santiago" },
+    { clave: "2", of: null, pedido: "AR.2", traspaso: null, traspasadoA: "Sin traspaso" },
+    { clave: "3", of: null, pedido: "AR.3", traspaso: "2026-12-22", traspasadoA: "Bergondo" },
+    { clave: "4", of: null, pedido: "AR.4", traspaso: null, traspasadoA: null },
+  ];
+  test("el buscador la encuentra", () => {
+    expect(filtrarLista(filas, def, { ...FILTRO_LISTA_INICIAL, texto: "sin traspaso" }).map((f) => f.clave)).toEqual(["2"]);
+    expect(filtrarLista(filas, def, { ...FILTRO_LISTA_INICIAL, texto: "santiago" }).map((f) => f.clave)).toEqual(["1"]);
+  });
+  test("se ordena por la fecha, con los vacíos al final", () => {
+    const orden = { clave: "traspaso", descendente: true };
+    expect(filtrarLista(filas, def, { ...FILTRO_LISTA_INICIAL, orden }).map((f) => f.clave)).toEqual(["3", "1", "2", "4"]);
+  });
+});
+
 describe("«Ver delegaciones»: SA y BE escondidas hasta marcar la casilla", () => {
   const def = LISTAS_BELEN.find((l) => l.id === "sin-tiempos")!;
   const filas = [
