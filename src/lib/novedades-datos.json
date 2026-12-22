@@ -1,5 +1,25 @@
 [
   {
+    "id": "2026-12-22",
+    "hasta": "0969305",
+    "cambios": [
+      {
+        "tipo": "nuevo",
+        "titulo": "En Métricas ya puedes ver qué pedidos son las incidencias",
+        "apartado": "ot",
+        "detalle": "En «Incidencias» y «Mis incidencias», pulsa «Pedidos»: sale dónde se vio el fallo y cuánto tiempo costó. Si pone «nota» o «NC», pasa el ratón para leer lo que escribieron Producción o Calidad.",
+        "tanda": 1
+      },
+      {
+        "tipo": "nuevo",
+        "titulo": "En Métricas ya puedes ver qué pedidos son las incidencias",
+        "apartado": "diseno",
+        "detalle": "En «Incidencias» y «Mis incidencias», pulsa «Pedidos»: sale el tipo de fallo y cuánto tiempo costó. Si pone «nota» o «NC», pasa el ratón para leer lo que escribieron Producción o Calidad.",
+        "tanda": 1
+      }
+    ]
+  },
+  {
     "id": "2026-12-21",
     "hasta": "f52b940",
     "cambios": [
