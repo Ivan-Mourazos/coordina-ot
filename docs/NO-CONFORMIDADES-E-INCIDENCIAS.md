@@ -40,6 +40,20 @@ En RPS no existe un «error de diseño» como tal; los de Diseño los eligió Iv
 El % es incidencias sobre OF pasadas en Coordina. Si en RPS se apunta una incidencia en una OF que no pasó por
 Coordina, el % sale más alto de lo real: vigilarlo.
 
+### El apunte no trae motivo escrito (22/12/2026)
+
+`CPRImputationMO.Description` está vacío en los 284 apuntes de planteamiento de 2026 y en OLANET no hay ningún
+campo con texto del operario (en `sch_RPS_bonos`, `motivo` y `causadev` van a 0). Lo que hay es:
+
+- el **tipo**, que en OT dice dónde se vio (en 2026, 66 OF en corte, 37 en confección, 22 en soldadura);
+- los **minutos** fichados en la incidencia;
+- las **notas de Producción en la OF** (`CPRManufacturingOrder.Notes`): 7 de 104 OF, y no todas hablan del fallo.
+  Ejemplo bueno, OF 0234213: «detecta Pampín que a lona fíxose blanca e tiña que ser marrón»;
+- la **NC** del mismo pedido, si Calidad abrió una (9 de 94 pedidos). Ahí sí se cuenta qué pasó, aunque puede ser
+  por otro fallo.
+
+Para saber la causa habría que pedirla al fichar la incidencia o apuntarla después en Coordina.
+
 ## 3. No conformidades
 
 ### Los procesos de RPS
@@ -182,7 +196,8 @@ la ficha, plegados.
   rectifica el …», con enlace al parte del original. En «Ver detalles», plegado: el reparto de la culpa en barras
   (cada sección nuestra y cada tipo de causa ajeno), los defectos con sus causas (persona, tipo, % y texto), lo que
   escribió Calidad y sus comentarios.
-- **Métricas de OT y Diseño**: incidencias de la sección.
+- **Métricas de OT y Diseño**: incidencias de la sección, por familia, por tipo o los pedidos (símbolo de familia,
+  fecha del apunte, tipo y tiempo; «nota» si Producción escribió en la OF y «NC» si Calidad abrió una; el texto, al pasar el ratón). Lo mismo, solo con lo tuyo, en «Mis incidencias».
 - **Métricas de las tres secciones**: rectificados por familia de producto, con cuántos tienen causa de la
   sección y la culpa media.
 - **Métricas de las tres secciones** (26/10/2026, tras ver la primera versión): solo **rectificados** — las NC sin

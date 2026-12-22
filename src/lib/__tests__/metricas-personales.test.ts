@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { calcularDetalleMetricas, contarDevueltas, contarEntregas, fechaDelPase, type IncidenciaMetricas, type PaseRps } from "../metricas-personales";
+import { calcularDetalleMetricas, contarDevueltas, contarEntregas, fechaDelPase, nombreTipoIncidencia, type IncidenciaMetricas, type PaseRps } from "../metricas-personales";
 import type { MovimientoRegistrado } from "../metricas";
 
 const mov = (dia: string, motivo: string, operarioId = "ivan", ofId = "of1"): MovimientoRegistrado => ({ at: `2026-${dia}T10:00:00Z`, motivo, operarioId, ofId, observacion: null });
@@ -149,6 +149,35 @@ describe("incidencias de planteamiento", () => {
     expect(d.incidenciasMeses).toEqual({ "2026-07": 1, "2026-08": 1 });
     const caida = calcularDetalleMetricas([], [], fam, { incidencias: null, pases: [] }, yo, anio, meses);
     expect(caida.incidenciasMeses).toBeNull();
+  });
+  it("qué pedidos son: juntos por pedido, con sus tipos, minutos y cuáles son míos", () => {
+    const CORTE = "CORTE-ERROR EN PLANTEAMIENTO";
+    const SOLDADURA = "SOLDADURA-ERROR EN PLANTEAMIENTO";
+    const incidencias: IncidenciaMetricas[] = [
+      { ...inc("2026-07-10", "X", "LONA", "146"), pedido: "AR.1", tipo: CORTE, minutos: 10, nota: "Era marrón" },
+      { ...inc("2026-07-12", "X", "LONA", "146"), pedido: "AR.1", tipo: SOLDADURA, minutos: 5, nota: "Era marrón" },
+      { ...inc("2026-07-11", "Y", "TOLDO", "999"), pedido: "AR.1", tipo: CORTE, minutos: 20 },
+      { ...inc("2026-08-01", "Z", "TOLDO", "999"), pedido: null, tipo: CORTE, minutos: 7 },
+      { ...inc("2025-12-01", "W", "TOLDO", "146"), pedido: "AR.0", tipo: CORTE, minutos: 99 },
+    ];
+    const d = calcularDetalleMetricas([], [], fam, { incidencias, pases: [] }, yo, anio, meses);
+    expect(d.incidenciasDetalle?.equipo).toEqual({
+      pedidos: [
+        { pedido: null, ofs: ["Z"], familias: ["TOLDO"], fecha: "2026-08-01", tipos: [CORTE], minutos: 7, notas: [], mia: false },
+        { pedido: "AR.1", ofs: ["X", "Y"], familias: ["LONA", "TOLDO"], fecha: "2026-07-12", tipos: [CORTE, SOLDADURA], minutos: 35, notas: ["Era marrón"], mia: true },
+      ],
+      porTipo: [{ tipo: CORTE, n: 3 }, { tipo: SOLDADURA, n: 1 }],
+    });
+    // En lo mío, solo mis OF: los minutos de la de otro no me cuentan.
+    expect(d.incidenciasDetalle?.mio.pedidos).toEqual([
+      { pedido: "AR.1", ofs: ["X"], familias: ["LONA"], fecha: "2026-07-12", tipos: [CORTE, SOLDADURA], minutos: 15, notas: ["Era marrón"], mia: true },
+    ]);
+    expect(calcularDetalleMetricas([], [], fam, { incidencias: null, pases: [] }, yo, anio, meses).incidenciasDetalle).toBeNull();
+  });
+  it("el tipo de RPS, en corto; uno desconocido se deja como viene", () => {
+    expect(nombreTipoIncidencia("CONFECCION-ERROR EN PLANTEAMIENTO")).toBe("Confección");
+    expect(nombreTipoIncidencia("IMPRESION DIGITAL-ERROR EN ARCHIVO")).toBe("Archivo de impresión");
+    expect(nombreTipoIncidencia("OTRA COSA")).toBe("OTRA COSA");
   });
   it("las OF pasadas de RPS solo cuentan antes de Coordina y si Coordina no las conoce", () => {
     const movs = [mov("08-05", "terminar_planteo", "ivan", ofA)];

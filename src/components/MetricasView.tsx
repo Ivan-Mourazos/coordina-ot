@@ -12,8 +12,9 @@ import { MINUTOS_JORNADA } from "@/lib/horario-laboral";
 import type { CausaDevolucion } from "@/lib/causas-cliente";
 import { SECCIONES, type SeccionId } from "@/lib/secciones";
 import { familiaMeta } from "@/lib/familia";
-import type { DetalleMetricas, Devueltas } from "@/lib/metricas-personales";
-import { causaMayor, deLaSeccion, esMia, repartoNc, resumenNc, type FilaFamiliaNc, type NoConformidad } from "@/lib/no-conformidad";
+import { nombreTipoIncidencia, type CuentaFamilia, type DetalleIncidencias, type DetalleMetricas, type Devueltas } from "@/lib/metricas-personales";
+import { causaMayor, deLaSeccion, esMia, familiasDeNc, repartoNc, resumenNc, type FilaFamiliaNc, type NoConformidad } from "@/lib/no-conformidad";
+import { FamiliaIcon } from "./FamiliaTag";
 import { MetricasGrafica } from "./MetricasGrafica";
 import { Select } from "./Select";
 
@@ -228,7 +229,7 @@ export function MetricasView({ seccion, operarios, miId, onAbrirPedido }: { secc
           <Panel titulo="Mes a mes" extra={`Año ${anio}`} className={sinRevision ? "col-span-2 xl:col-span-6" : "col-span-2 xl:col-span-4"}><Meses anio={anio} meses={c.meses} mes={mes} rps={datos?.detalle?.equipoRps.meses} rectificados={datos?.detalle?.rectificadosMeses} incidencias={conIncidencias ? datos?.detalle?.incidenciasMeses : undefined} sinRevision={sinRevision} /></Panel>
           {!sinRevision && <Panel titulo="Cuánto tarda" extra={soloDesdeWeb ?? "lo normal"}><Recorrido m={m} /></Panel>}
           {!sinRevision && <Panel titulo="Motivo de devolución" extra={datos?.devueltas ? `${datos.devueltas.devueltas} de ${datos.devueltas.entregadas} OF` : `${m.devoluciones}`} className={anchoPorQue}><PorQueVuelven devueltas={datos?.devueltas} causa={causa} porFamilia={datos?.detalle?.familiasDisponibles ? datos.detalle.porFamilia : undefined} cargando={datos?.detalleCargando} detalleViejo={detalleViejo} /></Panel>}
-          {conIncidencias && <Panel titulo={`Incidencias ${SECCIONES[seccion].siglas} por familia`} extra={incid ? `${incid.total} de ${incid.base} OF` : undefined} actualizando={detalleViejo} className={anchoPorQue}><IncidenciasSeccion seccion={seccion} incidencias={incid} cargando={datos?.detalleCargando} /></Panel>}
+          {conIncidencias && <Panel titulo={`Incidencias ${SECCIONES[seccion].siglas}`} extra={incid ? `${incid.total} de ${incid.base} OF` : undefined} actualizando={detalleViejo} className={anchoPorQue}><IncidenciasSeccion seccion={seccion} incidencias={incid} detalle={datos?.detalle?.incidenciasDetalle?.equipo} cargando={datos?.detalleCargando} onAbrirPedido={onAbrirPedido} /></Panel>}
           <Panel titulo="Rectificados" extra={rectConCausa ? `${rectConCausa.length} con culpa` : undefined} actualizando={detalleViejo} className={anchoPorQue}><Rectificados nc={nc} familias={datos?.detalle?.ncFamilias} cargando={datos?.detalleCargando} seccion={seccion} miId={miId} onAbrirPedido={onAbrirPedido} /></Panel>
           {/* Lo tuyo, separado de lo del equipo (Iván, 04/11/2026): su rótulo y la raya dorada. */}
           <h3 className="col-span-full flex items-baseline gap-2 border-t border-border-strong pt-2.5">
@@ -236,7 +237,7 @@ export function MetricasView({ seccion, operarios, miId, onAbrirPedido }: { secc
             <span className="text-sm font-bold text-text">Tus datos</span>
             {nombreYo && <span className="text-xs text-text-muted">{nombreYo}</span>}
           </h3>
-          <MisDatos anio={anio} mes={mes} unidad={unidad} detalle={datos?.detalle} cargando={datos?.detalleCargando} causa={causa} seccion={seccion} nombre={nombreYo} actualizando={detalleViejo} />
+          <MisDatos anio={anio} mes={mes} unidad={unidad} detalle={datos?.detalle} cargando={datos?.detalleCargando} causa={causa} seccion={seccion} nombre={nombreYo} actualizando={detalleViejo} onAbrirPedido={onAbrirPedido} />
         </div>
       )}
     </div>
@@ -313,11 +314,69 @@ const QUE_ES_INCIDENCIA: Partial<Record<SeccionId, { explica: string; vacio: str
 };
 
 /** Las incidencias que apuntó Producción en RPS, de todo el equipo, sobre las
- *  OF pasadas del periodo, por familia. El total va en las cifras de arriba. */
-function IncidenciasSeccion({ seccion, incidencias, cargando }: { seccion: SeccionId; incidencias?: DetalleMetricas["incidenciasOT"]; cargando?: boolean }) {
+ *  OF pasadas del periodo. El total va en las cifras de arriba. */
+function IncidenciasSeccion({ seccion, incidencias, detalle, cargando, onAbrirPedido }: { seccion: SeccionId; incidencias?: DetalleMetricas["incidenciasOT"]; detalle?: DetalleIncidencias; cargando?: boolean; onAbrirPedido?: (codigo: string) => void }) {
   if (!incidencias) return cargando ? <PanelCargando etiqueta="Consultando RPS" /> : <Vacio>Datos de RPS no disponibles. Prueba a recargar.</Vacio>;
   const que = QUE_ES_INCIDENCIA[seccion];
-  return <Ranking filas={incidencias.porFamilia.map((f) => ({ etiqueta: nombreFamilia(f.familia), n: f.n, pct: sobre(f.n, f.base), titulo: `${nombreFamilia(f.familia)}: ${f.n} con incidencia de ${f.base} OF pasadas` }))} color={COLOR_DEVUELTA} vacio={que?.vacio ?? "Sin incidencias en este periodo."} />;
+  return <Incidencias porFamilia={incidencias.porFamilia} total={incidencias.total} detalle={detalle} base="OF pasadas" vacio={que?.vacio ?? "Sin incidencias en este periodo."} onAbrirPedido={onAbrirPedido} />;
+}
+
+/** Las incidencias por familia, por tipo o qué pedidos son, como los
+ *  rectificados (Iván, 22/12/2026). Las del equipo y, con `mias`, las tuyas.
+ *  El apunte del taller no trae motivo escrito: se enseña el tipo, el tiempo
+ *  que costó y, si las hay, las notas de Producción y la NC de Calidad. */
+function Incidencias({ porFamilia, total, detalle, base, vacio, mias = false, onAbrirPedido }: { porFamilia: CuentaFamilia[]; total: number; detalle?: DetalleIncidencias; base: string; vacio: string; mias?: boolean; onAbrirPedido?: (codigo: string) => void }) {
+  const [vista, setVista] = useState<"familias" | "tipos" | "pedidos">("familias");
+  if (!total) return <Vacio>{vacio}</Vacio>;
+  const pedidos = detalle?.pedidos ?? [];
+  return <div className="flex min-h-0 flex-1 flex-col gap-2">
+    <Tira opciones={[["familias", "Por familia"], ["tipos", "Por tipo"], ["pedidos", `Pedidos · ${pedidos.length}`]]} valor={vista} onCambiar={setVista} etiqueta="Ver" />
+    {vista === "familias" ? <Ranking color={COLOR_DEVUELTA} vacio={vacio} filas={porFamilia.map((f) => ({ etiqueta: nombreFamilia(f.familia), n: f.n, pct: sobre(f.n, f.base), titulo: `${nombreFamilia(f.familia)}: ${f.n} con incidencia de ${f.base} ${base}` }))} />
+      : vista === "tipos" ? <Ranking color={COLOR_DEVUELTA} vacio={vacio} filas={(detalle?.porTipo ?? []).map((t) => ({ etiqueta: nombreTipoIncidencia(t.tipo), n: t.n, pct: sobre(t.n, total), titulo: `${t.tipo}: ${t.n} de ${total} OF con incidencia. Una OF puede tener varios tipos.` }))} />
+      : <ListaPaginada items={pedidos} clave={(p) => p.pedido ?? p.ofs[0]} altoFila={24} vacio={vacio} render={(p) => {
+        const tipos = p.tipos.map(nombreTipoIncidencia).join(", ");
+        const abrible = onAbrirPedido && p.pedido;
+        const pista = [
+          `OF ${p.ofs.join(", ")} · ${p.familias.map(nombreFamilia).join(", ")}`,
+          `Apuntada el ${fechaCorta(p.fecha)}: ${tipos || "sin tipo"}`,
+          p.notas.length > 0 && `Producción: ${p.notas.map((n) => resumenNc(n, 200)).join(" · ")}`,
+          p.nc && `${p.nc.codigo}, no conformidad del pedido: ${p.nc.texto}`,
+          abrible && "Pulsa para ver el pedido",
+        ].filter(Boolean).join("\n");
+        return <FilaPedido pista={pista} onAbrir={abrible ? () => onAbrirPedido(p.pedido!) : undefined} columnas="grid-cols-[2.25rem_minmax(0,1fr)_2.75rem_minmax(0,6.5rem)_3.25rem]">
+          <IconosFamilia familias={p.familias} />
+          <span className="min-w-0 truncate tabular-nums">
+            <span className="font-semibold">{p.pedido ?? `OF ${p.ofs[0]}`}</span>
+            {p.mia && !mias && <span className="ml-1.5 text-[10px] font-semibold text-brand-800 dark:text-brand-300">tuyo</span>}
+            {p.notas.length > 0 && <span className="ml-1.5 text-[10px] font-semibold text-text-muted">nota</span>}
+            {p.nc && <span className="ml-1.5 text-[10px] font-semibold text-text-muted">NC</span>}
+          </span>
+          <span className="text-right tabular-nums text-text-muted">{fechaCorta(p.fecha)}</span>
+          <span className="truncate text-text-muted">{tipos || "—"}</span>
+          <span className="text-right font-semibold tabular-nums">{fmtMin(Math.round(p.minutos))}</span>
+        </FilaPedido>;
+      }} />}
+  </div>;
+}
+
+/** Una fila de las listas de pedidos: se pulsa si el pedido se puede abrir. */
+function FilaPedido({ pista, onAbrir, columnas, children }: { pista: string; onAbrir?: () => void; columnas: string; children: ReactNode }) {
+  const fila = `grid h-full w-full ${columnas} items-center gap-2 rounded-md! px-1.5 text-left text-[11px] hover:bg-surface-2`;
+  return onAbrir
+    ? <button type="button" onClick={onAbrir} title={pista} className={fila}>{children}</button>
+    : <div title={pista} className={fila}>{children}</div>;
+}
+
+/** El símbolo de la familia de un pedido. Con más de dos, el primero y cuántas
+ *  más hay: la columna no crece y los códigos quedan alineados. */
+function IconosFamilia({ familias }: { familias: readonly string[] }) {
+  const nombres = familias.map(nombreFamilia).join(", ") || "Sin familia conocida";
+  const vistas = familias.length > 2 ? familias.slice(0, 1) : familias;
+  return <span title={nombres} className="flex items-center gap-1">
+    <span className="sr-only">{nombres}</span>
+    {vistas.map((f) => <FamiliaIcon key={f} familia={f} className="size-4" />)}
+    {familias.length > 2 && <span aria-hidden className="text-[10px] tabular-nums text-text-muted">+{familias.length - 1}</span>}
+  </span>;
 }
 
 const fechaCorta = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
@@ -357,9 +416,10 @@ function Rectificados({ nc, familias, cargando, seccion, miId, onAbrirPedido }: 
       const mayor = !pendiente && causaMayor(x, seccion) === "mayor";
       const que = pendiente ? "sin investigar" : `${Math.round((repartoNc(x).secciones[seccion] ?? 0) * 100)} %`;
       const abrible = onAbrirPedido && x.pedido;
-      const pista = [x.descripcion && resumenNc(x.descripcion, 110), abrible ? "Pulsa para ver el pedido y su no conformidad" : null].filter(Boolean).join("\n");
-      const fila = "grid h-full w-full grid-cols-[minmax(0,1fr)_2.75rem_auto] items-center gap-2 rounded-md! px-1.5 text-left text-[11px] hover:bg-surface-2";
-      const contenido = <>
+      const familiasX = familiasDeNc(x, seccion);
+      const pista = [familiasX.map(nombreFamilia).join(", "), x.descripcion && resumenNc(x.descripcion, 110), abrible ? "Pulsa para ver el pedido y su no conformidad" : null].filter(Boolean).join("\n");
+      return <FilaPedido pista={pista} onAbrir={abrible ? () => onAbrirPedido(x.pedido!) : undefined} columnas="grid-cols-[2.25rem_minmax(0,1fr)_2.75rem_auto]">
+        <IconosFamilia familias={familiasX} />
         <span className="min-w-0 truncate tabular-nums">
           <span className="font-semibold">{x.pedido ?? "—"}</span>
           {esMia(x, miId) && <span className="ml-1.5 text-[10px] font-semibold text-brand-800 dark:text-brand-300">tuyo</span>}
@@ -368,10 +428,7 @@ function Rectificados({ nc, familias, cargando, seccion, miId, onAbrirPedido }: 
         <span className={`justify-self-end rounded-full px-2 py-px text-[10px] font-semibold tabular-nums ${
           pendiente ? "bg-surface-2 font-medium text-text-muted" : mayor ? "bg-amber-500/15 text-amber-800 dark:text-amber-300" : "bg-surface-2 text-text"
         }`} title={pendiente ? "Calidad aún no lo ha investigado" : `La parte de ${nombreCorto} en este rectificado${mayor ? "; es la causa que más pesa" : ""}`}>{que}</span>
-      </>;
-      return abrible
-        ? <button type="button" onClick={() => onAbrirPedido(x.pedido!)} title={pista} className={fila}>{contenido}</button>
-        : <div title={pista} className={fila}>{contenido}</div>;
+      </FilaPedido>;
     }} />}
   </div>;
 }
@@ -410,7 +467,7 @@ function PorFamiliaEntrar({ familias, color, vacio }: { familias: { familia: str
 
 /** «Tus datos»: tu gráfica, tus correcciones y tus incidencias, en una fila
  *  alineada con las de arriba. Con la raya dorada de lo tuyo. */
-function MisDatos({ anio, mes, unidad, detalle, cargando, causa, seccion, nombre, actualizando }: { anio: string; mes: string; unidad: string; detalle?: DetalleMetricas; cargando?: boolean; causa: (id: number | null) => string; seccion: SeccionId; nombre?: string; actualizando: boolean }) {
+function MisDatos({ anio, mes, unidad, detalle, cargando, causa, seccion, nombre, actualizando, onAbrirPedido }: { anio: string; mes: string; unidad: string; detalle?: DetalleMetricas; cargando?: boolean; causa: (id: number | null) => string; seccion: SeccionId; nombre?: string; actualizando: boolean; onAbrirPedido?: (codigo: string) => void }) {
   if (!detalle) return <Panel titulo="Tus datos" extra={nombre} className="col-span-2 xl:col-span-6" mio>{cargando ? <PanelCargando etiqueta="Consultando tus datos" /> : <Vacio>No se pudieron consultar tus datos. Prueba a recargar.</Vacio>}</Panel>;
   const p = detalle.personal;
   const sinRevision = SECCIONES[seccion].sinRevision === true;
@@ -450,7 +507,7 @@ function MisDatos({ anio, mes, unidad, detalle, cargando, causa, seccion, nombre
     </Panel>}
     <Panel titulo="Mis incidencias" extra={p.incidencias === null ? undefined : `${p.incidencias} · ${sobre(p.incidencias, p.entregadas)} de ${p.entregadas}`} actualizando={actualizando} className={ancho} mio>
       <div className="flex min-h-0 flex-1 flex-col" title={`${queIncidencia}, sobre tus ${p.entregadas} OF pasadas.`}>
-      {p.incidencias === null ? <Vacio>Datos de RPS no disponibles.</Vacio> : <Ranking color={COLOR_DEVUELTA} vacio={`Sin incidencias en tus OF este ${unidad}.`} filas={p.incidenciasPorFamilia.map((f) => ({ etiqueta: nombreFamilia(f.familia), n: f.n, pct: sobre(f.n, f.base), titulo: `${nombreFamilia(f.familia)}: ${f.n} con incidencia de ${f.base} que pasaste` }))} />}
+      {p.incidencias === null ? <Vacio>Datos de RPS no disponibles.</Vacio> : <Incidencias mias porFamilia={p.incidenciasPorFamilia} total={p.incidencias} detalle={detalle.incidenciasDetalle?.mio} base="que pasaste" vacio={`Sin incidencias en tus OF este ${unidad}.`} onAbrirPedido={onAbrirPedido} />}
       </div>
     </Panel>
   </>;
@@ -491,7 +548,7 @@ function Tile({ titulo, valor, extra, ayuda, delta, mio = false }: { titulo: str
  *  llega con el detalle): sin ellas el año empezaba en agosto (Iván,
  *  21/10/2026). Revisadas y devoluciones no existían antes: sin línea.
  *  Devoluciones e incidencias, del color de sus barras en «Motivo de
- *  devolución» e «Incidencias por familia»; «Revisadas», en gris y apagada
+ *  devolución» e «Incidencias»; «Revisadas», en gris y apagada
  *  de entrada: se enciende en la leyenda (Iván, 17/11/2026). */
 function Meses({ anio, meses, mes, rps, rectificados, incidencias, sinRevision = false }: { anio: string; meses: MesMetricas[]; mes: string; rps?: Record<string, number>; rectificados?: DetalleMetricas["rectificadosMeses"]; incidencias?: Record<string, number> | null; sinRevision?: boolean }) {
   const filas = delAnio(anio, meses);

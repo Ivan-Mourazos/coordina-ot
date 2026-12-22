@@ -302,12 +302,18 @@ export interface FilaFamiliaNc {
   investigados: number;
   culpaMedia: number | null;
 }
+/** Las familias de un rectificado para la sección: las de las OF donde tiene
+ *  tareas y, si no se sabe en cuál, todas las del pedido. */
+export function familiasDeNc(nc: Pick<NoConformidad, "familias">, seccion: SeccionId): string[] {
+  const suyas = nc.familias.filter((f) => f.secciones.includes(seccion));
+  return [...new Set((suyas.length ? suyas : nc.familias).map((f) => f.familia))];
+}
+
 export function rectificadosPorFamilia(todas: readonly NoConformidad[], seccion: SeccionId): FilaFamiliaNc[] {
   const filas = new Map<string, { rectificados: number; conCausa: number; investigados: number; culpa: number }>();
   for (const nc of todas) {
     if (!nc.rectificativo || !nc.tareasDe.includes(seccion)) continue;
-    const suyas = nc.familias.filter((f) => f.secciones.includes(seccion));
-    const familias = [...new Set((suyas.length ? suyas : nc.familias).map((f) => f.familia))];
+    const familias = familiasDeNc(nc, seccion);
     if (!familias.length) familias.push("Sin familia conocida");
     const parte = repartoNc(nc).secciones[seccion] ?? 0;
     for (const familia of familias) {

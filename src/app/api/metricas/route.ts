@@ -4,7 +4,7 @@ import { calcularCuadroMetricas } from "@/lib/metricas-cuadro";
 import { calcularDetalleMetricas, contarDevueltas, contarEntregas } from "@/lib/metricas-personales";
 import { leerFamiliasMetricas, leerIncidenciasMetricas, leerPasesRps } from "@/lib/server/metricas-fuentes";
 import { leerNcPeriodo } from "@/lib/server/nc-db";
-import { deLaSeccion, rectificadosPorFamilia, rectificadosPorMes, totalesNc } from "@/lib/no-conformidad";
+import { deLaSeccion, rectificadosPorFamilia, rectificadosPorMes, resumenNc, totalesNc } from "@/lib/no-conformidad";
 import { codigoRpsDe, operariosDeSeccion } from "@/lib/server/operarios";
 import { sumarDias } from "@/lib/fechas";
 import { leerCausasDevolucion, leerMovimientosMetricas, leerPasesMetricas, leerPasosRevision } from "@/lib/server/estado-db";
@@ -121,6 +121,13 @@ export async function GET(req: Request) {
       // solo el periodo elegido.
       const ncDelAnio = nc.status === "fulfilled" ? nc.value : null;
       const todasNc = ncDelAnio && ncDelAnio.filter((x) => x.fecha >= periodoRps.desde && x.fecha <= periodoRps.hasta);
+      // Al lado de cada incidencia, la NC de su pedido: suele contar qué
+      // pasó, que el apunte del taller no lo dice.
+      const ncDePedido = new Map(ncDelAnio?.filter((x) => x.pedido && x.descripcion).map((x) => [x.pedido, x]));
+      for (const p of [...detalle.incidenciasDetalle?.equipo.pedidos ?? [], ...detalle.incidenciasDetalle?.mio.pedidos ?? []]) {
+        const suya = p.pedido ? ncDePedido.get(p.pedido) : undefined;
+        p.nc = suya ? { codigo: suya.codigo, texto: resumenNc(suya.descripcion, 160) } : null;
+      }
       detalle.nc = todasNc && todasNc.filter((x) => deLaSeccion(x, seccion) !== null);
       detalle.ncTotales = todasNc && totalesNc(todasNc);
       detalle.ncFamilias = todasNc && rectificadosPorFamilia(todasNc, seccion);

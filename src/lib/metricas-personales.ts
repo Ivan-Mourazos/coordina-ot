@@ -11,7 +11,33 @@ export interface IncidenciaMetricas {
   familia: string;
   /** Código RPS de quien fichó el último bono de la sección en la OF. */
   autor?: string | null;
+  pedido?: string | null;
+  /** El tipo de improductivo, como lo nombra RPS. El apunte no trae más motivo
+   *  que ese (ver `leerIncidenciasMetricas`). */
+  tipo?: string;
+  /** Lo que se fichó en la incidencia ese día. */
+  minutos?: number;
+  /** Las notas de Producción en la OF. A veces cuentan el fallo. */
+  nota?: string | null;
 }
+/** Un pedido con incidencia en el periodo, para la lista. */
+export interface PedidoIncidencia {
+  /** null si la OF no cuelga de ningún pedido (fabricación para stock). */
+  pedido: string | null;
+  ofs: string[];
+  familias: string[];
+  /** El último día en que el taller la apuntó. */
+  fecha: string;
+  tipos: string[];
+  minutos: number;
+  /** Las notas de Producción en sus OF, sin repetir. */
+  notas: string[];
+  mia: boolean;
+  /** La no conformidad de Calidad sobre el mismo pedido, si la hay. La pone la
+   *  ruta. */
+  nc?: { codigo: string; texto: string } | null;
+}
+export interface DetalleIncidencias { pedidos: PedidoIncidencia[]; porTipo: { tipo: string; n: number }[] }
 /** Una OF que OT cerró en RPS antes de que existiera Coordina. */
 export interface PaseRps { fecha: string; orden: string; familia: string; autor: string | null }
 /** `n` de cuántas, sobre `base` OF de esa familia. */
@@ -27,6 +53,9 @@ export interface DetalleMetricas {
   /** Las OF del equipo con incidencia, por mes ("2026-03"), para la gráfica
    *  mes a mes. null si RPS no contestó. */
   incidenciasMeses: Record<string, number> | null;
+  /** Qué pedidos son y de qué tipo: los del equipo y los míos. null si RPS no
+   *  contestó. */
+  incidenciasDetalle: { equipo: DetalleIncidencias; mio: DetalleIncidencias } | null;
   personal: {
     entregadas: number;
     correcciones: number;
@@ -79,6 +108,44 @@ export function fechaDelPase(finalizaciones: readonly string[], fechaIncidencia:
   }
   return anterior ?? posterior ?? fechaIncidencia;
 }
+const TIPOS_INCIDENCIA: Record<string, string> = {
+  "ROTULACION-OTROS ERRORES ROTULACION": "Otros de rotulación",
+  "ROTULACION-ERROR AL DOCUMENTAR PEDIDO": "Pedido mal documentado",
+  "ROTULACION-ERROR EN CORTE DE MASCARA O VINILO": "Corte de máscara o vinilo",
+  "IMPRESION DIGITAL-ERROR EN ARCHIVO": "Archivo de impresión",
+};
+const TALLERES: Record<string, string> = { CORTE: "Corte", CONFECCION: "Confección", SOLDADURA: "Soldadura" };
+/** El tipo de RPS, en corto. En los errores de planteamiento lo que cambia es
+ *  dónde se vio: en corte, en confección o en soldadura. */
+export function nombreTipoIncidencia(tipo: string): string {
+  return TIPOS_INCIDENCIA[tipo] ?? TALLERES[tipo.split("-")[0]] ?? tipo;
+}
+
+/** Junta los apuntes por pedido y cuenta las OF de cada tipo. */
+function juntarIncidencias(filas: readonly { i: IncidenciaMetricas; mia: boolean }[]): DetalleIncidencias {
+  const pedidos = new Map<string, PedidoIncidencia>();
+  const tipos = new Map<string, Set<string>>();
+  const anadir = (lista: string[], x: string) => { if (!lista.includes(x)) lista.push(x); };
+  for (const { i, mia } of filas) {
+    const clave = i.pedido ?? `OF ${i.orden}`;
+    let p = pedidos.get(clave);
+    if (!p) { p = { pedido: i.pedido ?? null, ofs: [], familias: [], fecha: i.fecha, tipos: [], minutos: 0, notas: [], mia: false }; pedidos.set(clave, p); }
+    anadir(p.ofs, i.orden);
+    anadir(p.familias, i.familia);
+    if (i.fecha > p.fecha) p.fecha = i.fecha;
+    p.minutos += i.minutos ?? 0;
+    p.mia ||= mia;
+    if (i.nota) anadir(p.notas, i.nota);
+    if (!i.tipo) continue;
+    anadir(p.tipos, i.tipo);
+    tipos.set(i.tipo, (tipos.get(i.tipo) ?? new Set()).add(i.orden));
+  }
+  return {
+    pedidos: [...pedidos.values()].sort((a, b) => b.fecha.localeCompare(a.fecha) || (a.pedido ?? "").localeCompare(b.pedido ?? "")),
+    porTipo: [...tipos].map(([tipo, ofs]) => ({ tipo, n: ofs.size })).sort((a, b) => b.n - a.n || a.tipo.localeCompare(b.tipo)),
+  };
+}
+
 const porCuenta = <T extends { n: number; familia: string }>(a: T, b: T) => b.n - a.n || a.familia.localeCompare(b.familia);
 const ordenCausas = (a: CuentaCausa, b: CuentaCausa) => b.n - a.n || (a.id === null ? 1 : b.id === null ? -1 : a.id - b.id);
 
@@ -220,6 +287,7 @@ export function calcularDetalleMetricas(
   const delEquipo = new Map<string, string>();
   const delMio = new Map<string, string>();
   const equipoPorMes = new Map<string, Set<string>>();
+  const apuntes: { i: IncidenciaMetricas; mia: boolean }[] = [];
   for (const i of rps.incidencias ?? []) {
     const fecha = fechaDelPase(entregasCoordina.get(i.orden) ?? (i.cierre ? [i.cierre] : []), i.fecha);
     if (!enPeriodo(fecha, periodo)) continue;
@@ -227,6 +295,7 @@ export function calcularDetalleMetricas(
     const mesI = fecha.slice(0, 7);
     equipoPorMes.set(mesI, (equipoPorMes.get(mesI) ?? new Set()).add(i.orden));
     const mia = autorCoordina.has(i.orden) ? autorCoordina.get(i.orden) === yo.id : soyYo(i.autor);
+    apuntes.push({ i, mia });
     if (!mia) continue;
     delMio.set(i.orden, i.familia);
     calendario.get(mesI)?.incidencias.add(i.orden);
@@ -242,6 +311,10 @@ export function calcularDetalleMetricas(
       porFamilia: porFamiliaDe(delEquipo, base(pasadas.keys())),
     },
     incidenciasMeses: rps.incidencias === null ? null : Object.fromEntries([...equipoPorMes].map(([m, ofs]) => [m, ofs.size])),
+    incidenciasDetalle: rps.incidencias === null ? null : {
+      equipo: juntarIncidencias(apuntes),
+      mio: juntarIncidencias(apuntes.filter((a) => a.mia)),
+    },
     personal: {
       entregadas: mias.size,
       correcciones: correcciones.size,

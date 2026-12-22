@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const fuentes = vi.hoisted(() => ({ familias: vi.fn(), incidencias: vi.fn(), pases: vi.fn(), movimientos: vi.fn(), login: false }));
+const fuentes = vi.hoisted(() => ({ familias: vi.fn(), incidencias: vi.fn(), pases: vi.fn(), movimientos: vi.fn(), nc: vi.fn(), login: false }));
 vi.mock("../server/metricas-fuentes", () => ({ leerFamiliasMetricas: fuentes.familias, leerIncidenciasMetricas: fuentes.incidencias, leerPasesRps: fuentes.pases }));
+vi.mock("../server/nc-db", () => ({ leerNcPeriodo: fuentes.nc }));
 vi.mock("../server/estado-db", () => ({ leerMovimientosMetricas: fuentes.movimientos, leerCausasDevolucion: () => [], leerPasosRevision: () => [], leerPasesMetricas: () => [] }));
 vi.mock("../server/fichaje-db", () => ({ leerIntervalosMetricas: () => [] }));
 vi.mock("../server/sesion", () => ({ soloConSesion: () => null, loginActivo: () => fuentes.login, quienEs: () => ({ id: "ivan" }) }));
@@ -13,6 +14,7 @@ beforeEach(() => {
   fuentes.familias.mockResolvedValue(new Map());
   fuentes.incidencias.mockResolvedValue([]);
   fuentes.pases.mockResolvedValue([]);
+  fuentes.nc.mockResolvedValue(null);
   fuentes.movimientos.mockReturnValue([]);
 });
 
@@ -59,6 +61,14 @@ describe("detalle de métricas", () => {
     // Elegir agosto no recorta la gráfica: sigue siendo el año entero.
     expect(agosto.cuadro.meses.map((m: { mes: string }) => m.mes)).toEqual(mesesAnio);
     expect(agosto.detalle.personal.correcciones).toBe(0);
+  });
+  it("cada pedido con incidencia lleva la no conformidad de Calidad, si la hay", async () => {
+    const inc = { fecha: "2026-09-15", cierre: "2026-09-10", familia: "LONA", tipo: "CORTE-ERROR EN PLANTEAMIENTO", minutos: 12 };
+    fuentes.incidencias.mockResolvedValue([{ ...inc, orden: "1", pedido: "AR.1" }, { ...inc, orden: "2", pedido: "AR.2" }]);
+    fuentes.nc.mockResolvedValue([{ codigo: "NC1", fecha: "2026-09-20", pedido: "AR.1", rectificativo: null, proceso1: null, proceso2: null, origen: null, descripcion: "Medida mal", comentarios: "", cerrada: false, causas: [], defectos: [], familias: [], tareasDe: [] }]);
+    const r = await GET(new Request("http://localhost/api/metricas?detalle=1&operario=ivan&desde=2026-09-01&hasta=2026-09-30"));
+    const { pedidos } = (await r.json()).detalle.incidenciasDetalle.equipo;
+    expect(pedidos.map((p: { pedido: string; nc: unknown }) => [p.pedido, p.nc])).toEqual([["AR.1", { codigo: "NC1", texto: "Medida mal" }], ["AR.2", null]]);
   });
   it("las comparaciones no consultan las fuentes de RPS", async () => {
     const r = await GET(new Request("http://localhost/api/metricas?desde=2026-09-01&hasta=2026-09-30"));

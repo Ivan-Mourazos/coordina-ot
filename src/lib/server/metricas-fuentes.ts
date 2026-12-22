@@ -18,7 +18,7 @@ export const catalogo = `
   LEFT JOIN dbo.STKArticle a ON a.IDArticle = mo.IDArticle
   LEFT JOIN dbo.GENProductFamily pf ON pf.IDProductFamily = a.IDProductFamily
   LEFT JOIN dbo.GENProductSubFamily sf ON sf.IDProductSubFamily = a.IDProductSubFamily
-  OUTER APPLY (SELECT TOP 1 cli.Description AS cliente
+  OUTER APPLY (SELECT TOP 1 cli.Description AS cliente, o.CodOrder AS pedido
     FROM dbo.FACOrderLineSL l
     JOIN dbo.FACOrderSL o ON o.IDOrder = l.IDOrder AND o.CodCompany = '001'
     LEFT JOIN dbo.FACCustomer cli ON cli.IDCustomer = o.IDCustomer
@@ -26,6 +26,15 @@ export const catalogo = `
     ORDER BY o.CodOrder) venta`;
 export const columnas = `mo.CodManufacturingOrder AS orden, mo.Description AS descripcion,
   pf.CodProductFamily AS grupo, sf.CodProductSubFamily AS subfamilia, venta.cliente`;
+
+/** Los minutos de un bono (`CPRImputationMO i`): `ExecutionTime`, en minutos en
+ *  las dos unidades (TimeUnit 1 y 2 coinciden de media con el reloj, comprobado
+ *  el 17/12/2026): es lo que da el Excel de Ángel (Alberto, 07/01/2026: 192
+ *  min). Pero algunos bonos lo traen en SEGUNDOS (uno de «47 h» que eran 47
+ *  min, 15/05/2026): si pasa del doble de lo que marca el reloj
+ *  (StartHour/EndHour, en segundos), manda el reloj. */
+const RELOJ = "(i.EndHour - i.StartHour) / 60.0";
+export const MINUTOS = `CASE WHEN i.EndHour > i.StartHour AND i.ExecutionTime > 2 * ${RELOJ} + 1 THEN ${RELOJ} ELSE i.ExecutionTime END`;
 
 const SEIS_HORAS = 6 * 3_600_000;
 type OpcionesRps = Pick<ConDisco, "esperarRps" | "forzarRps">;
@@ -183,24 +192,30 @@ interface ReglaIncidencias {
  *    %, y salía inflado.
  *
  *  Impresión no tiene: no lleva línea. */
+// «-3» en las cachés: cada fila lleva además pedido, tipo, minutos y nota.
 const INCIDENCIAS: Partial<Record<SeccionId, ReglaIncidencias>> = {
   ot: {
     tipos: "unpr.Description LIKE '%ERROR EN PLANTEAMIENTO%'",
-    cache: cacheConDisco<IncidenciaMetricas[]>("metricas-incidencias-ot-2", SEIS_HORAS),
+    cache: cacheConDisco<IncidenciaMetricas[]>("metricas-incidencias-ot-3", SEIS_HORAS),
   },
   diseno: {
     tipos: `unpr.Description IN ('ROTULACION-OTROS ERRORES ROTULACION', 'ROTULACION-ERROR AL DOCUMENTAR PEDIDO',
       'ROTULACION-ERROR EN CORTE DE MASCARA O VINILO', 'IMPRESION DIGITAL-ERROR EN ARCHIVO')`,
     desde: "2026-09-08",
     soloConTareaPropia: true,
-    cache: cacheConDisco<IncidenciaMetricas[]>("metricas-incidencias-diseno-2", SEIS_HORAS),
+    cache: cacheConDisco<IncidenciaMetricas[]>("metricas-incidencias-diseno-3", SEIS_HORAS),
   },
 };
 
 /** Las incidencias de la sección (ver `INCIDENCIAS`). De TODO el equipo: a
  *  quién toca cada una lo decide `calcularDetalleMetricas`, que sabe quién la
- *  entregó en Coordina. Una fila por OF y día de fichaje, con el cierre RPS
- *  para fechar el pase si no hay entrega en Coordina. */
+ *  entregó en Coordina. Una fila por OF, día de fichaje y tipo, con el cierre
+ *  RPS para fechar el pase si no hay entrega en Coordina.
+ *
+ *  El apunte no lleva motivo escrito: `CPRImputationMO.Description` está vacío
+ *  en todos los de 2026, y OLANET tampoco lo guarda (22/12/2026). Solo trae el
+ *  tipo y el tiempo. A veces Producción lo cuenta en las notas de la OF
+ *  (`Notes`; 7 de 104 OF en 2026, y no todas hablan del fallo). */
 export async function leerIncidenciasMetricas(
   periodo: Periodo,
   seccion: SeccionId,
@@ -223,28 +238,39 @@ async function consultarIncidencias(
 ): Promise<IncidenciaMetricas[]> {
   const pool = await getPool();
   const req = pool.request().input("desde", sql.Date, desde).input("hasta", sql.Date, hasta);
-  const r = await req.query<FilaRps & { cierre: Date | null }>(`
+  const r = await req.query<FilaRps & { cierre: Date | null; pedido: string | null; tipo: string; minutos: number | null; nota: string | null }>(`
     WITH Inc AS (
-      SELECT DISTINCT task.IDManufacturingOrder, CONVERT(date, imp.ImputationDate) AS fecha
-      FROM dbo.CPRImputationMO imp
-      JOIN dbo.CPRMOTask task ON task.IDMOTask = imp.IDMOTask
-      JOIN dbo.CPRUnproductiveType unpr ON unpr.IDUnproductiveType = imp.IDUnproductiveType
-      WHERE imp.CodCompany = '001' AND imp.Unproductive = 1
+      -- ResourceType 1 = la persona: RPS apunta el mismo bono también a la
+      -- máquina, y sin esto los minutos saldrían el doble.
+      SELECT task.IDManufacturingOrder, CONVERT(date, i.ImputationDate) AS fecha, unpr.Description AS tipo,
+             SUM(CASE WHEN i.ResourceType = 1 THEN ${MINUTOS} ELSE 0 END) AS minutos
+      FROM dbo.CPRImputationMO i
+      JOIN dbo.CPRMOTask task ON task.IDMOTask = i.IDMOTask
+      JOIN dbo.CPRUnproductiveType unpr ON unpr.IDUnproductiveType = i.IDUnproductiveType
+      WHERE i.CodCompany = '001' AND i.Unproductive = 1
         AND ${regla.tipos}
-        AND imp.ImputationDate >= @desde AND imp.ImputationDate < DATEADD(day, 1, @hasta)
+        AND i.ImputationDate >= @desde AND i.ImputationDate < DATEADD(day, 1, @hasta)
         ${regla.soloConTareaPropia ? `AND EXISTS (SELECT 1 FROM dbo.CPRMOTask t2
           JOIN dbo.CPRMOResourceMachine rm ON rm.IDMOTask = t2.IDMOTask
           WHERE t2.IDManufacturingOrder = task.IDManufacturingOrder
             AND rm.CodMOResourceMachine IN (${recursosDeTrabajoSql(SECCIONES[seccion])}))` : ""}
+      GROUP BY task.IDManufacturingOrder, CONVERT(date, i.ImputationDate), unpr.Description
     ), ${cierresRps(seccion, true)}
-    SELECT ${columnas}, inc.fecha, CONVERT(date, c.fin) AS cierre, ult.autor
+    SELECT ${columnas}, venta.pedido, CONVERT(nvarchar(1000), mo.Notes) AS nota, inc.tipo, inc.minutos, inc.fecha, CONVERT(date, c.fin) AS cierre, ult.autor
     FROM Inc inc
     JOIN dbo.CPRManufacturingOrder mo ON mo.IDManufacturingOrder = inc.IDManufacturingOrder AND mo.CodCompany = '001'
     LEFT JOIN Cierres c ON c.IDManufacturingOrder = inc.IDManufacturingOrder
     ${catalogo}
     ${ultimoBono("mo.IDManufacturingOrder", seccion)}
   `);
-  return r.recordset.map((f) => ({ ...deFila(f), cierre: f.cierre?.toISOString().slice(0, 10) ?? null }));
+  return r.recordset.map((f) => ({
+    ...deFila(f),
+    cierre: f.cierre?.toISOString().slice(0, 10) ?? null,
+    pedido: f.pedido?.trim() || null,
+    tipo: f.tipo.trim(),
+    minutos: Number(f.minutos) || 0,
+    nota: f.nota?.trim() || null,
+  }));
 }
 
 // «-3»: las OF de RPS se atribuyen a quien fichó el último bono.

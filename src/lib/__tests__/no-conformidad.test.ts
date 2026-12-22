@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { causaMayor, deLaSeccion, esMia, rectificadosPorFamilia, rectificadosPorMes, repartoNc, soyCausaMayor, papelDiseno, partirCausa, quienesEn, resumenNc, seccionesDe, sinClasificar, textoProcesos, totalesNc, type CausaNc, type NoConformidad } from "../no-conformidad";
+import { causaMayor, deLaSeccion, esMia, familiasDeNc, rectificadosPorFamilia, rectificadosPorMes, repartoNc, soyCausaMayor, papelDiseno, partirCausa, quienesEn, resumenNc, seccionesDe, sinClasificar, textoProcesos, totalesNc, type CausaNc, type NoConformidad } from "../no-conformidad";
 import type { SeccionId } from "../secciones";
 
 const nc = (proceso1: string | null, proceso2: string | null) => ({ proceso1, proceso2 });
@@ -259,6 +259,11 @@ describe("rectificadosPorFamilia", () => {
     ], "ot")).toEqual([]);
   });
 
+  it("las familias de un pedido: las de la sección y, si no se sabe, todas", () => {
+    const nc = ncCon({ familias: [toldo, rotulo, toldo] });
+    expect(familiasDeNc(nc, "ot")).toEqual([toldo.familia]);
+    expect(familiasDeNc(nc, "impresion")).toEqual([toldo.familia, rotulo.familia]);
+  });
   it("solo las familias de las OF donde la sección tiene tareas", () => {
     const filas = rectificadosPorFamilia([
       ncCon({ rectificativo: "R1", tareasDe: ["ot", "diseno"], familias: [toldo, rotulo] }),

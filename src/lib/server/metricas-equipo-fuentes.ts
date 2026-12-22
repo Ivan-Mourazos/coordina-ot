@@ -1,7 +1,7 @@
 import sql from "mssql";
 import { getPool } from "./db";
 import { cacheConDisco } from "./cache-disco";
-import { catalogo, cierresRps, ultimoBono, ventanaIncidencias } from "./metricas-fuentes";
+import { MINUTOS, catalogo, cierresRps, ultimoBono, ventanaIncidencias } from "./metricas-fuentes";
 import { SECCIONES, recursosSql } from "../secciones";
 import { COORDINA_EN_USO } from "../metricas-personales";
 import { sumarDias } from "../fechas";
@@ -9,17 +9,10 @@ import type { FichajeDia, IncidenciaEquipo, PaseEquipo } from "../metricas-equip
 
 // ─── RPS para Métricas del equipo ────────────────────────────────────────────
 // Ver docs/superpowers/specs/2026-12-17-metricas-equipo-design.md.
-// Minutos: ver MINUTOS. Alberto el 07/01/2026 da 192 min, como el Excel de Ángel.
+// Minutos: ver MINUTOS (metricas-fuentes.ts). Alberto el 07/01/2026 da 192 min, como el Excel de Ángel.
 
 const MEDIA_HORA = 30 * 60_000;
 const DIA = 24 * 3_600_000;
-// ExecutionTime, en minutos en las dos unidades (TimeUnit 1 y 2 coinciden de
-// media con el reloj, comprobado el 17/12/2026): es lo que da el Excel de
-// Ángel (Alberto, 07/01/2026: 192 min). Pero algunos bonos lo traen en
-// SEGUNDOS (uno de «47 h» que eran 47 min, 15/05/2026): si pasa del doble de
-// lo que marca el reloj (StartHour/EndHour, en segundos), manda el reloj.
-const RELOJ = "(i.EndHour - i.StartHour) / 60.0";
-const MINUTOS = `CASE WHEN i.EndHour > i.StartHour AND i.ExecutionTime > 2 * ${RELOJ} + 1 THEN ${RELOJ} ELSE i.ExecutionTime END`;
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 const recursosOt = () => recursosSql(SECCIONES.ot);
 
