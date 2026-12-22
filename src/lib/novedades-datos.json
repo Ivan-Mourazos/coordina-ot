@@ -1,7 +1,7 @@
 [
   {
     "id": "2026-12-22",
-    "hasta": "0969305",
+    "hasta": "dd2d920",
     "cambios": [
       {
         "tipo": "nuevo",
@@ -16,6 +16,13 @@
         "apartado": "diseno",
         "detalle": "En «Incidencias» y «Mis incidencias», pulsa «Pedidos»: sale el tipo de fallo y cuánto tiempo costó. Si pone «nota» o «NC», pasa el ratón para leer lo que escribieron Producción o Calidad.",
         "tanda": 1
+      },
+      {
+        "tipo": "nuevo",
+        "titulo": "Ya se ve qué día se traspasó un pedido a Santiago o Bergondo",
+        "apartado": "produccion",
+        "detalle": "En «Pedidos recoge/instala en nave». Solo sale si se hizo el workflow de traspaso en RPS; si no, pone «Sin traspaso».",
+        "tanda": 2
       }
     ]
   },
