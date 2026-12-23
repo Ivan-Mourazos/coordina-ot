@@ -6,7 +6,7 @@ const accion = (d: number, motivo: AccionRecorrido["motivo"], ofId?: string, obs
   fecha: dia(d), motivo, por: "Iván", tareas: ofId ? [{ ofId, observacion }] : [],
 });
 const vacio = (): HechosRecorrido => ({
-  pedido: "AR.26.03453", fechaPedido: null, ofs: [], acciones: [], cierreOT: null,
+  pedido: "AR.26.03453", fechaPedido: null, ofs: [], acciones: [], fichajes: [], cierreOT: null,
   fabricacion: [], entrega: null, instalacion: [], comprometida: null, solicitada: null,
 });
 const simple = (): HechosRecorrido => ({
@@ -78,7 +78,9 @@ describe("recorrido del pedido", () => {
     expect(planteado).toMatchObject({
       grupos: [{ numero: 1 }, { numero: 2, separador: "↺ Recuperado 07/12 por Iván · rectificar A" }],
     });
-    expect([...new Set(planteado.tramos.map((t) => t.vuelta))]).toEqual([1, 2]);
+    // En la 1.ª solo se trabajó un día (se pasó sin revisar): punto, sin barra.
+    expect(planteado.grupos.map((g) => [g.desde, g.hasta])).toEqual([[dia(2), dia(2)], [dia(8), dia(9)]]);
+    expect([...new Set(planteado.tramos.map((t) => t.vuelta))]).toEqual([2]);
     expect(r.filas.find((f) => f.fase === "Entregado")?.puntos.at(-1)).toMatchObject({ grande: true, hueco: true });
     expect(r.veredicto?.texto).toBe("En plazo · 1 d antes");
   });
@@ -201,10 +203,13 @@ describe("recorrido del pedido", () => {
     h.acciones.splice(1, 0, accion(2, "terminar_planteo", "B:05"), accion(3, "aprobar", "A:05"));
     const fila = calcularRecorrido(h, dia(10)).filas.find((f) => f.fase === "Planteado")!;
     expect(fila.grupos[0].registros.map((r) => [r.referencia, r.tramo, r.cuando, r.texto])).toEqual([
-      ["A", "planteo", "→ 02/12", "Iván"], ["A", "revision", "02/12 → 03/12", "aprobada por Iván"],
+      ["A", "planteo", "→ 02/12", "Iván"], ["A", "revision", "03/12", "aprobada por Iván"],
       ["B", "planteo", "→ 02/12", "Iván"], ["B", "revision", "02/12 → 03/12", ""],
     ]);
-    expect(fila.puntos.map((p) => p.registros.map((r) => r.referencia))).toEqual([["A", "A", "B", "B"]]);
+    // La revisión de A va en su día, no en el que se mandó a revisar.
+    expect(fila.puntos.map((p) => [p.fecha, p.registros.map((r) => `${r.referencia} ${r.tramo}`)])).toEqual([
+      [dia(2), ["A planteo", "B planteo", "B revision"]], [dia(3), ["A revision"]],
+    ]);
   });
 
   test("pedido de 2023 anterior a CoordinaOT y sin CreationTimestamp", () => {
@@ -237,9 +242,9 @@ describe("Planteado en tramos de planteo y revisión", () => {
     const { fila, texto } = lineas(h);
     expect(texto).toEqual([
       "planteo | 09/12 09:25 → 09:34 | Iván Sánchez",
-      "revision | 09/12 09:34 → 11:03 | aprobada por Ángel García",
+      "revision | 09/12 11:03 | aprobada por Ángel García",
       "nota | ↩ Reabierta para corregir el 09/12 12:41 por Iván Sánchez",
-      "revision | 09/12 12:41 → 13:32 | aprobada por Ángel García",
+      "revision | 09/12 13:32 | aprobada por Ángel García",
     ]);
     // Todo el mismo día: un punto con su fecha, sin barra.
     expect(fila.tramos).toEqual([]);
@@ -261,25 +266,84 @@ describe("Planteado en tramos de planteo y revisión", () => {
     const { fila, texto } = lineas(h);
     expect(texto).toEqual([
       "planteo | 02/12 09:10 → 03/12 12:40 | Iván",
-      "revision | 03/12 12:40 → 04/12 08:15 | devuelta por Ángel",
+      "revision | 04/12 08:15 | devuelta por Ángel",
       "nota | «Falta la cota del faldón»",
       "planteo | 04/12 08:15 → 11:05 | Iván",
-      "revision | 04/12 11:05 → 05/12 09:30 | aprobada por Ángel",
+      "revision | 05/12 09:30 | aprobada por Ángel",
     ]);
     expect(fila.grupos[0]).toMatchObject({ desde: dia(2), hasta: dia(5), extra: "2 planteos" });
     expect(fila.grupos[0].subtitulo).toContain("2 planteos · 1 devolución");
-    expect(fila.tramos.map((t) => t.tono)).toEqual(["planteo", "revision", "planteo", "revision"]);
+    expect(fila.tramos.map((t) => t.tono)).toEqual(["planteo", "revision"]);
     const fin = fila.tramos.at(-1)!;
     expect(fila.tramos[0].x).toBeCloseTo(fila.grupos[0].x0!);
     expect(fin.x + fin.ancho).toBeCloseTo(fila.grupos[0].x1!);
   });
 
-  test("un planteo que sigue abierto llega hasta hoy", () => {
+  const fichaje = (rol: "plantear" | "revisar", d: number, de: string, a: string | null): HechosRecorrido["fichajes"][number] => ({
+    of: "0234555", rol, desde: { fecha: dia(d), hora: de }, hasta: a ? { fecha: dia(d), hora: a } : null,
+  });
+  const barra = (fila: ReturnType<typeof lineas>["fila"]) => fila.tramos.map((t) => [t.tono, Math.round(t.x), Math.round(t.ancho)]);
+
+  test("la espera a que revisen no es revisión: cada etapa en los días que se fichó (Iván, 23/12)", () => {
+    const h = vacio();
+    h.ofs = [{ of: "0234555", creada: dia(1) }];
+    h.acciones = [
+      paso(1, "09:00", "empezar_planteo", "Iván", "en_curso"), paso(1, "10:00", "terminar_planteo", "Iván", "por_revisar"),
+      paso(3, "09:00", "fichar", "Ángel", "en_revision"), paso(3, "09:20", "aprobar", "Ángel", "aprobada"),
+      paso(3, "10:00", "completar", "Iván"),
+    ];
+    const esperado = [["planteo", 0, 0], ["vacio", 0, 100], ["revision", 100, 0]];
+    // Sin fichajes se sabe igual qué día se aprobó.
+    expect(barra(lineas(h).fila)).toEqual(esperado);
+    h.fichajes = [fichaje("plantear", 1, "09:00", "10:00"), fichaje("revisar", 3, "09:00", "09:20")];
+    const { fila, texto } = lineas(h);
+    expect(barra(fila)).toEqual(esperado);
+    expect(texto).toEqual(["planteo | 01/12 09:00 → 10:00 | Iván", "revision | 03/12 09:00 → 09:20 | aprobada por Ángel"]);
+  });
+
+  test("dos días seguidos no se anuncian como «1 d sin actividad»", () => {
+    const h = vacio();
+    h.ofs = [{ of: "0234555", creada: dia(1) }];
+    h.acciones = [
+      paso(1, "09:00", "empezar_planteo", "Iván", "en_curso"), paso(1, "10:00", "terminar_planteo", "Iván", "por_revisar"),
+      paso(2, "09:20", "aprobar", "Ángel", "aprobada"), paso(2, "10:00", "completar", "Iván"),
+    ];
+    expect(calcularRecorrido(h, dia(2)).hueco).toBeNull();
+  });
+
+  test("los días sin fichar quedan vacíos y los seguidos se juntan; el fichaje de otra OF u otro rol no cuenta", () => {
+    const h = vacio();
+    h.ofs = [{ of: "0234555", creada: dia(1) }];
+    h.acciones = [
+      paso(1, "08:00", "empezar_planteo", "Iván", "en_curso"), paso(5, "12:00", "terminar_planteo", "Iván", "por_revisar"),
+      paso(5, "13:00", "fichar", "Ángel", "en_revision"), paso(5, "13:30", "aprobar", "Ángel", "aprobada"),
+      paso(5, "14:00", "completar", "Iván"),
+    ];
+    h.fichajes = [
+      fichaje("plantear", 1, "08:00", "09:00"), fichaje("plantear", 2, "08:00", "09:00"),
+      fichaje("plantear", 5, "11:00", "12:00"), fichaje("revisar", 5, "13:00", "13:30"),
+      { ...fichaje("plantear", 3, "08:00", "09:00"), of: "0234556" }, fichaje("revisar", 4, "08:00", "09:00"),
+    ];
+    expect(barra(lineas(h).fila)).toEqual([["planteo", 0, 25], ["vacio", 25, 75], ["planteo", 100, 0], ["revision", 100, 0]]);
+  });
+
+  test("mandado a revisar y sin tocar: la barra no crece, y el panel dice que espera", () => {
+    const h = vacio();
+    h.ofs = [{ of: "0234555", creada: dia(8) }];
+    h.acciones = [paso(8, "09:00", "empezar_planteo", "Iván", "en_curso"), paso(8, "10:00", "terminar_planteo", "Iván", "por_revisar")];
+    const { fila, texto } = lineas(h, dia(11));
+    expect(fila.tramos).toEqual([]);
+    expect(texto.at(-1)).toBe("revision | 08/12 10:00 → sigue | esperando revisión");
+  });
+
+  test("un planteo abierto llega hasta hoy solo si el reloj sigue corriendo", () => {
     const h = vacio();
     h.ofs = [{ of: "0234555", creada: dia(1) }];
     h.acciones = [paso(8, "09:00", "recuperar_pedido", "Iván", "en_curso")];
     const { fila, texto } = lineas(h, dia(11));
     expect(texto).toEqual(["planteo | 08/12 09:00 → sigue | Iván"]);
-    expect(fila.grupos.at(-1)).toMatchObject({ desde: dia(8), hasta: dia(11) });
+    expect(fila.grupos.at(-1)).toMatchObject({ desde: dia(8), hasta: dia(8) });
+    h.fichajes = [fichaje("plantear", 10, "09:00", null)];
+    expect(lineas(h, dia(11)).fila.grupos.at(-1)).toMatchObject({ desde: dia(10), hasta: dia(11) });
   });
 });

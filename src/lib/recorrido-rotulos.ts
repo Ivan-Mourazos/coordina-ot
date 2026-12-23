@@ -3,10 +3,10 @@ import { diaRecorrido, type FilaRecorrido } from "./recorrido-historial";
 /** Ancho aproximado de un rótulo de 10 px en tabulares. */
 export const anchoTexto = (texto: string) => texto.length * 5.6;
 
-/** Lo mínimo que ocupa una barra de n tramos: 6 px cada uno y 3 de hueco.
+/** Lo mínimo que ocupa una barra de n tramos: 8 px cada uno y 3 de hueco.
  *  Con pocos días la barra se estira más allá de su fecha final, y los
  *  rótulos tienen que empezar después de lo que se ve, no de la fecha. */
-export const anchoMinimoBarra = (tramos: number) => Math.max(1, tramos) * 6 + Math.max(0, tramos - 1) * 3;
+export const anchoMinimoBarra = (tramos: number) => Math.max(1, tramos) * 8 + Math.max(0, tramos - 1) * 3;
 
 export type RotuloColocado = {
   clave: string;

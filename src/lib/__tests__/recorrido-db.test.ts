@@ -2,7 +2,7 @@ import Database from "better-sqlite3";
 import { expect, test, vi } from "vitest";
 import { GET } from "../../app/api/historial/[pedido]/recorrido/route";
 import { calcularRecorrido } from "../recorrido-historial";
-import { leerAccionesRecorrido } from "../server/estado-db";
+import { leerAccionesRecorrido, leerFichajesRecorrido } from "../server/estado-db";
 
 test("SQLite lee el log por pedido y sección, ordena empates y conserva el pase original", () => {
   const db = new Database(":memory:");
@@ -55,6 +55,25 @@ test("SQLite trae los pasos que abren y deshacen tramos, con el estado en que qu
     const acciones = leerAccionesRecorrido("AR.26.05884", "ot", { tareas: ["0234555:1"], otrasTareas: [], ofs: ["0234555"] }, db);
     expect(acciones.map((a) => a.motivo)).toEqual(["empezar_planteo", "fichar", "terminar_planteo", "recuperar_planteo", "recuperar_aprobada"]);
     expect(acciones.map((a) => a.tareas[0].estado)).toEqual(["en_curso", "en_curso", "por_revisar", undefined, "en_curso"]);
+  } finally {
+    db.close();
+  }
+});
+
+test("SQLite trae lo fichado en las tareas del pedido, traspasado o no, y salta filas corruptas", () => {
+  const db = new Database(":memory:");
+  try {
+    db.exec("CREATE TABLE fichaje_intervalo (operario_id TEXT, of_ids TEXT, rol TEXT, inicio TEXT, fin TEXT, traspasado_at TEXT)");
+    const insertar = db.prepare("INSERT INTO fichaje_intervalo VALUES ('ivan', ?, ?, ?, ?, ?)");
+    insertar.run('["A:05","X:05"]', "plantear", "2026-12-22T08:00:00.000Z", "2026-12-22T09:00:00.000Z", "2026-12-22T10:00:00.000Z");
+    insertar.run('["A:05"]', "revisar", "2026-12-23T08:00:00.000Z", null, null);
+    insertar.run('["A:07"]', "plantear", "2026-12-23T08:00:00.000Z", null, null);
+    insertar.run("{", "plantear", "2026-12-23T08:00:00.000Z", null, null);
+    expect(leerFichajesRecorrido(["A:05"], db)).toEqual([
+      { ofId: "A:05", rol: "plantear", inicio: "2026-12-22T08:00:00.000Z", fin: "2026-12-22T09:00:00.000Z" },
+      { ofId: "A:05", rol: "revisar", inicio: "2026-12-23T08:00:00.000Z", fin: null },
+    ]);
+    expect(leerFichajesRecorrido([], db)).toEqual([]);
   } finally {
     db.close();
   }

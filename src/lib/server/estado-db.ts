@@ -9,7 +9,7 @@ import type { MovimientoRegistrado } from "../metricas";
 import { SECCION_POR_DEFECTO, seccionDeRecurso, type SeccionId } from "../secciones";
 import { condicionMetricasSeccionSql, seccionConocidaDeOperario, seccionDeOperario } from "./operarios";
 import { marcarCambioTablero } from "./cambios-tablero";
-import type { AccionRecorrido } from "../recorrido-historial";
+import type { AccionRecorrido, FichajeRecorrido } from "../recorrido-historial";
 
 // ─── BD propia de CoordinaOT (SQLite) ────────────────────────────────────────
 // Guarda el estado del flujo de OT que RPS no conoce. Fichero único en
@@ -1553,6 +1553,25 @@ export function leerAccionesRecorrido(
     if (!compartida) db.close();
   }
 }
+
+/** Los ratos fichados en estas tareas, traspasados a RPS o no: dicen qué días
+ *  se planteó y se revisó de verdad. */
+export function leerFichajesRecorrido(tareas: readonly string[], conexion?: Database.Database) {
+  const compartida = conexion ?? globalThis.__coordinaDb;
+  if (!tareas.length || (!compartida && !existsSync(DB_PATH))) return [];
+  const db = compartida ?? new Database(DB_PATH, { readonly: true, fileMustExist: true });
+  try {
+    return db.prepare(`
+      SELECT j.value AS ofId, f.rol, f.inicio, f.fin
+      FROM fichaje_intervalo f, json_each(iif(json_valid(f.of_ids), f.of_ids, '[]')) j
+      WHERE j.value IN (SELECT value FROM json_each(?)) AND f.rol IN ('plantear', 'revisar')
+      ORDER BY f.inicio
+    `).all(JSON.stringify(tareas)) as { ofId: string; rol: FichajeRecorrido["rol"]; inicio: string; fin: string | null }[];
+  } finally {
+    if (!compartida) db.close();
+  }
+}
+
 /** La fecha de salida de cada entrada del log, sellando las que no la tengan.
  *
  *  Se llama al servirlas, no al arrancar: da igual el momento exacto —lo que

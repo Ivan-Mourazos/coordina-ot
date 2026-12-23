@@ -62,7 +62,7 @@ describe("rótulos del recorrido", () => {
 
   test("barra corta estirada: el rótulo empieza tras lo que se ve", () => {
     const [, der] = colocarRotulos(fila([barra(40, 40.2)], 3), ANCHO);
-    expect(der.desde).toBeGreaterThanOrEqual(200 + 6 * 3 + 3 * 2);
+    expect(der.desde).toBeGreaterThanOrEqual(200 + 8 * 3 + 3 * 2);
   });
 
   test("segunda vuelta que pisaría la primera prueba otra variante en vez de desaparecer", () => {

@@ -1,5 +1,6 @@
 import { leerDevolucion } from "./devolucion";
 import { ESTADO_INSTALADO, estadoInstalacion, resumenInstalacion, type AvisoInstalacion } from "./instalacion";
+import type { Rol } from "./types";
 
 export interface AccionRecorrido {
   fecha: string;
@@ -16,6 +17,12 @@ export interface AccionRecorrido {
   tareas: { ofId: string; observacion: string | null; estado?: string }[];
 }
 
+/** Un momento, en día y hora de la oficina. `ms` es el instante exacto. */
+export interface Instante { fecha: string; hora?: string; ms?: number }
+
+/** Un rato de reloj en una OF. Sin `hasta`: sigue corriendo. */
+export interface FichajeRecorrido { of: string; rol: Rol; desde: Instante; hasta: Instante | null }
+
 export interface HechosRecorrido {
   pedido: string;
   fechaPedido: string | null;
@@ -23,6 +30,7 @@ export interface HechosRecorrido {
   fabricacion: { of: string; fin: string | null; cerrada: boolean; incoherente?: boolean }[];
   cierreOT: string | null;
   acciones: AccionRecorrido[];
+  fichajes: FichajeRecorrido[];
   entrega: {
     lineas: { id: string; of: string | null; cantidad: number; pendiente: boolean }[];
     albaranes: { id: string; codigo: string; fecha: string | null; lineas: { id: string; cantidad: number }[] }[];
@@ -106,7 +114,6 @@ const textoRecuperacion = (accion: AccionRecorrido) => {
 
 type Motivo = AccionRecorrido["motivo"];
 type Etapa = "planteo" | "revision";
-interface Instante { fecha: string; hora?: string; ms?: number }
 interface TramoPlanteo {
   tipo: Etapa; of: string; vuelta: number;
   /** null: el log no guarda cuándo empezó (planteos de antes del log). */
@@ -114,6 +121,8 @@ interface TramoPlanteo {
   /** null: sigue abierto. */
   hasta: Instante | null;
   texto: string; aprobada?: boolean; devuelta?: boolean; nota?: string;
+  /** Lo abrió el revisor al devolver: ese día el autor aún no hizo nada. */
+  trasDevolver?: boolean;
 }
 interface NotaPlanteo { tipo: "nota"; of: string; vuelta: number; en: Instante; texto: string }
 type LineaPlanteo = TramoPlanteo | NotaPlanteo;
@@ -144,7 +153,7 @@ const minutos = (i: Instante) => {
   return numeroDia(i.fecha) * 1440 + h * 60 + m;
 };
 const momento = (i: Instante) => `${diaRecorrido(i.fecha)}${i.hora ? ` ${i.hora}` : ""}`;
-function cuando({ desde, hasta }: TramoPlanteo) {
+function cuando({ desde, hasta }: Pick<TramoPlanteo, "desde" | "hasta">) {
   if (!hasta) return `${momento(desde!)} → sigue`;
   if (!desde) return `→ ${momento(hasta)}`;
   if (desde.fecha !== hasta.fecha) return `${momento(desde)} → ${momento(hasta)}`;
@@ -189,7 +198,8 @@ function seguirPlanteo() {
         }
         // El planteo lleva a su autor (tras devolver, no a quien la devolvió); la
         // revisión, a quien la cierra.
-        s.abierto = etapa ? { tipo: etapa, of, vuelta, desde: en, hasta: null, texto: etapa === "planteo" && a.motivo !== "devolver" ? a.por ?? "" : "" } : null;
+        s.abierto = etapa ? { tipo: etapa, of, vuelta, desde: en, hasta: null, texto: etapa === "planteo" && a.motivo !== "devolver" ? a.por ?? "" : "",
+            ...(a.motivo === "devolver" ? { trasDevolver: true } : {}) } : null;
         if (s.abierto) s.lineas.push(s.abierto);
       }
     },
@@ -220,19 +230,48 @@ function seguirPlanteo() {
   };
 }
 
-/** Lo que pinta la barra: en cada momento manda el planteo si alguna OF se
- *  está planteando; si no, la revisión. */
-function partesPlanteo(tramos: TramoPlanteo[], finAbierto: Instante) {
-  const intervalos = tramos.map((t) => ({ tipo: t.tipo, a: minutos(t.desde ?? t.hasta!), b: minutos(t.hasta ?? finAbierto) }));
-  const cortes = [...new Set(intervalos.flatMap((i) => [i.a, i.b]))].sort((x, y) => x - y);
-  const partes: { tono: Tono; dur: number }[] = [];
-  for (let i = 1; i < cortes.length; i++) {
-    const [a, b] = [cortes[i - 1], cortes[i]];
-    const activos = intervalos.filter((x) => x.a <= a && x.b >= b);
-    const tono: Tono = activos.some((x) => x.tipo === "planteo") ? "planteo" : activos.length ? "revision" : "vacio";
-    const previa = partes.at(-1);
-    if (previa?.tono === tono) previa.dur += b - a;
-    else partes.push({ tono, dur: b - a });
+/** Lo fichado dentro de un tramo: misma OF, mismo rol y mientras duró. */
+function fichajesDe(t: TramoPlanteo, fichajes: readonly FichajeRecorrido[]) {
+  const rol = t.tipo === "planteo" ? "plantear" : "revisar";
+  const desde = t.desde ? minutos(t.desde) : -Infinity;
+  const hasta = t.hasta ? minutos(t.hasta) : Infinity;
+  return fichajes
+    .filter((f) => f.of === t.of && f.rol === rol && minutos(f.desde) < hasta && (f.hasta ? minutos(f.hasta) : Infinity) > desde)
+    .sort((a, b) => minutos(a.desde) - minutos(b.desde));
+}
+
+/** Los días que se trabajó en un tramo (Iván, 23/12/2026): los que se fichó.
+ *  La espera no cuenta: mandado a revisar el 22 y revisado el 23 es revisión
+ *  solo del 23. Sin fichajes quedan los días en que alguien hizo algo: al
+ *  empezar y al terminar el planteo, y al resolver la revisión. */
+function diasTrabajados(t: TramoPlanteo, fichajes: readonly FichajeRecorrido[], hoy: string): string[] {
+  if (fichajes.length) return [...new Set(fichajes.flatMap((f) => {
+    const primero = numeroDia(f.desde.fecha);
+    const ultimo = Math.max(primero, numeroDia((f.hasta ?? t.hasta)?.fecha ?? hoy));
+    return Array.from({ length: ultimo - primero + 1 }, (_, i) => fechaDeDia(primero + i));
+  }))];
+  if (t.tipo === "revision") return t.hasta && (t.aprobada || t.devuelta) ? [t.hasta.fecha] : [];
+  return [...new Set([!t.trasDevolver && t.desde?.fecha, t.hasta?.fecha].filter((f): f is string => !!f))];
+}
+
+/** El intervalo que se lee en el panel: el fichado, si lo hay. */
+function cuandoTrabajado(t: TramoPlanteo, fichajes: readonly FichajeRecorrido[]) {
+  if (fichajes.length) return cuando({ desde: fichajes[0].desde, hasta: t.hasta && (fichajes.at(-1)!.hasta ?? t.hasta) });
+  return t.tipo === "revision" && t.hasta && (t.aprobada || t.devuelta) ? momento(t.hasta) : cuando(t);
+}
+
+/** Lo que pinta la barra: días seguidos de la misma etapa, juntos. Si un día
+ *  hubo planteo y revisión, van uno detrás de otro. */
+function partesPlanteo(trabajo: { tipo: Etapa; dias: string[] }[]) {
+  const etapasPorDia = new Map<string, Set<Etapa>>();
+  for (const { tipo, dias } of trabajo) for (const d of dias) etapasPorDia.set(d, (etapasPorDia.get(d) ?? new Set()).add(tipo));
+  const partes: { tono: Etapa; desde: string; hasta: string }[] = [];
+  for (const [dia, etapas] of [...etapasPorDia].sort(([a], [b]) => a.localeCompare(b))) {
+    for (const tono of (["planteo", "revision"] as const).filter((e) => etapas.has(e))) {
+      const previa = partes.at(-1);
+      if (previa?.tono === tono && dias(previa.hasta, dia) <= 1) previa.hasta = dia;
+      else partes.push({ tono, desde: dia, hasta: dia });
+    }
   }
   return partes;
 }
@@ -298,34 +337,38 @@ export function calcularRecorrido(hechos: HechosRecorrido, hoy: string) {
   }
   // Una línea por tramo, OF a OF. La barra sale de los tramos con fecha
   // coherente; el panel los enseña todos.
-  const tramosPorVuelta = new Map<number, TramoPlanteo[][]>();
+  type TramoTrabajado = TramoPlanteo & { dias: string[] };
+  const tramosPorVuelta = new Map<number, TramoTrabajado[][]>();
   for (const lineas of planteo.lineas()) {
-    const validos = new Map<number, TramoPlanteo[]>();
+    const validos = new Map<number, TramoTrabajado[]>();
     for (const l of lineas) {
       if (l.tipo === "nota") {
         poner("Planteado", { fecha: l.en.fecha, vuelta: l.vuelta, referencia: l.of, tramo: "nota", texto: l.texto, vuelve: true });
         continue;
       }
-      const inicio = (l.desde ?? l.hasta)!;
+      const fichado = fichajesDe(l, hechos.fichajes);
+      const trabajados = diasTrabajados(l, fichado, hoy);
+      const inicio = trabajados[0] ?? (l.desde ?? l.hasta)!.fecha;
       const incoherente = anteriorAOf((l.hasta ?? l.desde)!.fecha, l.of);
       poner("Planteado", {
-        fecha: incoherente ? null : inicio.fecha, vuelta: l.vuelta, referencia: l.of, tramo: l.tipo, cuando: cuando(l),
-        texto: l.texto || (l.hasta ? "" : l.tipo === "planteo" ? "planteando" : "en revisión"),
+        fecha: incoherente ? null : inicio, vuelta: l.vuelta, referencia: l.of, tramo: l.tipo, cuando: cuandoTrabajado(l, fichado),
+        texto: l.texto || (l.hasta ? "" : l.tipo === "planteo" ? "planteando" : fichado.length ? "en revisión" : "esperando revisión"),
         devuelta: l.devuelta, completo: !incoherente && !!l.aprobada,
-        aviso: incoherente ? `Fecha incoherente en RPS (${diaRecorrido((l.hasta ?? inicio).fecha)})` : undefined,
+        aviso: incoherente ? `Fecha incoherente en RPS (${diaRecorrido(l.hasta?.fecha ?? inicio)})` : undefined,
       });
-      if (l.nota) poner("Planteado", { fecha: incoherente ? null : inicio.fecha, vuelta: l.vuelta, referencia: l.of, tramo: "nota", texto: `«${l.nota}»` });
-      if (!incoherente) validos.set(l.vuelta, [...validos.get(l.vuelta) ?? [], l]);
+      if (l.nota) poner("Planteado", { fecha: incoherente ? null : inicio, vuelta: l.vuelta, referencia: l.of, tramo: "nota", texto: `«${l.nota}»` });
+      if (!incoherente) validos.set(l.vuelta, [...validos.get(l.vuelta) ?? [], { ...l, dias: trabajados }]);
     }
     for (const [vuelta, tramos] of validos) tramosPorVuelta.set(vuelta, [...tramosPorVuelta.get(vuelta) ?? [], tramos]);
   }
-  const finAbierto: Instante = { fecha: hoy, hora: "12:00" };
   const rangosPlanteo = new Map([...tramosPorVuelta].map(([vuelta, porOf]) => {
     const tramos = porOf.flat();
-    const diasTramo = tramos.flatMap((t) => [(t.desde ?? t.hasta)!.fecha, (t.hasta ?? finAbierto).fecha]).sort();
+    // Nada trabajado aún (solo espera): el día en que se abrió el tramo.
+    const partes = partesPlanteo(tramos.some((t) => t.dias.length) ? tramos
+      : [{ tipo: tramos[0].tipo, dias: [(tramos[0].desde ?? tramos[0].hasta)!.fecha] }]);
     const planteos = Math.max(...porOf.map((ts) => ts.filter((t) => t.tipo === "planteo").length));
     const devoluciones = tramos.filter((t) => t.devuelta).length;
-    return [vuelta, { desde: diasTramo[0], hasta: diasTramo.at(-1)!, partes: partesPlanteo(tramos, finAbierto), planteos, devoluciones }];
+    return [vuelta, { desde: partes[0].desde, hasta: partes.at(-1)!.hasta, partes, planteos, devoluciones }];
   }));
   if (!registros.get("Pasado")!.some((r) => r.vuelta === 1) && hechos.cierreOT) {
     const candidato = hechos.cierreOT;
@@ -474,8 +517,8 @@ export function calcularRecorrido(hechos: HechosRecorrido, hoy: string) {
   const actividad = [...new Set([
     ...[...registros.values()].flatMap((rr) => rr.flatMap((r) => r.fecha ? [r.fecha] : [])),
     ...referenciasVuelta.flatMap((v) => [v.fecha, vueltas[v.numero - 1].cancelacion?.fecha ?? v.fecha]),
-    // Un tramo de revisión puede acabar otro día que su última línea.
-    ...[...rangosPlanteo.values()].flatMap((r) => r.hasta === hoy ? [] : [r.hasta]),
+    // Un tramo puede durar más días que el de su línea.
+    ...[...rangosPlanteo.values()].flatMap((r) => r.partes.flatMap((p) => [p.desde, p.hasta])),
   ])].sort();
   const escala = [...actividad, ...(metaFecha ? [metaFecha] : []), ...(abierta ? [hoy] : [])].sort();
   const inicio = escala[0] ?? hoy;
@@ -502,7 +545,7 @@ export function calcularRecorrido(hechos: HechosRecorrido, hoy: string) {
       const fechas = grupo.flatMap((r) => r.fecha ? [r.fecha] : []).sort();
       const rango = fase === "Planteado" ? rangosPlanteo.get(v.numero) : undefined;
       const desde = rango?.desde ?? fechas[0];
-      const hasta = rango ? rango.hasta > fin ? fin : rango.hasta : fechas.at(-1);
+      const hasta = rango?.hasta ?? fechas.at(-1);
       const ref = referenciasVuelta[v.numero - 2];
       const periodo = desde && hasta
         ? ` · ${diaRecorrido(desde)}${desde === hasta ? "" : ` → ${diaRecorrido(hasta)} (${dias(desde, hasta)} d)`}`
@@ -520,22 +563,16 @@ export function calcularRecorrido(hechos: HechosRecorrido, hoy: string) {
         ...(rango && rango.planteos > 1 ? { extra: `${rango.planteos} planteos` } : {}),
       });
       if (desde && hasta && desde < hasta) {
-        intervalosConTramo.push({ desde, hasta });
+        intervalosConTramo.push(...(rango?.partes ?? [{ desde, hasta }]));
         const parte = (a: string, b: string, color: Tono) =>
           tramos.push({ vuelta: v.numero, x: pos(a), ancho: pos(b) - pos(a), tono: color });
         if (rango) {
-          // Planteo y revisión a escala de su duración real dentro de la barra,
-          // con un mínimo para que un planteo de minutos se siga viendo.
-          const total = rango.partes.reduce((n, p) => n + p.dur, 0);
-          const partes = rango.partes.length ? rango.partes : [{ tono: "planteo" as Tono, dur: 1 }];
-          const pesos = partes.map((p) => p.tono === "vacio" ? p.dur : Math.max(p.dur, total * 0.06));
-          const suma = pesos.reduce((n, p) => n + p, 0);
-          let x = pos(desde);
-          const anchoBarra = pos(hasta) - x;
-          partes.forEach((p, i) => {
-            const ancho = pesos[i] / suma * anchoBarra;
-            tramos.push({ vuelta: v.numero, x, ancho, tono: p.tono });
-            x += ancho;
+          // Cada etapa en sus días: un día suelto no tiene largo y sale como
+          // una marca (ancho mínimo). Entre medias, el carril vacío.
+          rango.partes.forEach((p, i) => {
+            const previa = rango.partes[i - 1];
+            if (previa && previa.hasta < p.desde) parte(previa.hasta, p.desde, "vacio");
+            parte(p.desde, p.hasta, p.tono);
           });
         } else if (v.numero === 1 && fase !== "Creado" && metaFecha && desde <= metaFecha && metaFecha < hasta) {
           if (desde < metaFecha) parte(desde, metaFecha, tono(fase, v.numero, desde));
@@ -584,7 +621,8 @@ export function calcularRecorrido(hechos: HechosRecorrido, hoy: string) {
     const desde = limitesHueco[i - 1];
     const hasta = limitesHueco[i];
     const largo = dias(desde, hasta);
-    if (largo <= duracion * 0.45 || largo <= (hueco?.dias ?? 0)) continue;
+    // Dos días seguidos no dejan ninguno en medio.
+    if (largo <= 1 || largo <= duracion * 0.45 || largo <= (hueco?.dias ?? 0)) continue;
     if (intervalosConTramo.some((tramo) => tramo.desde < hasta && tramo.hasta > desde)) continue;
     hueco = { desde: pos(desde), hasta: pos(hasta), dias: largo };
   }

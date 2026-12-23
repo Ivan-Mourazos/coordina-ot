@@ -3,9 +3,9 @@ import { ultimaComprometida } from "../comprometida";
 import { hoyEnOficina } from "../consulta";
 import { recursosDeLaWebSql, recursosSql, SECCIONES, type SeccionId } from "../secciones";
 import { OPERARIOS } from "../mock";
-import type { AccionRecorrido, HechosRecorrido } from "../recorrido-historial";
+import type { AccionRecorrido, FichajeRecorrido, HechosRecorrido, Instante } from "../recorrido-historial";
 import { getPool } from "./db";
-import { leerAccionesRecorrido } from "./estado-db";
+import { leerAccionesRecorrido, leerFichajesRecorrido } from "./estado-db";
 import { instalacionPorOF, SQL_INSTALACION_OFS, type FilaInstalacionOF } from "./instalacion-db";
 
 const PEDIDO = `
@@ -223,6 +223,21 @@ export async function leerRecorrido(pedido: string, seccion: SeccionId): Promise
   } catch (e) {
     console.error("[recorrido] falló la lectura de acciones:", e);
   }
+  let fichajes: FichajeRecorrido[] = [];
+  try {
+    const ajenas = new Set(otrasTareas);
+    const propias = [...new Set([...clavesTarea, ...acciones.flatMap((a) => a.tareas.map((t) => t.ofId))])].filter((t) => !ajenas.has(t));
+    const instante = (ts: string): Instante | null => {
+      const d = new Date(ts);
+      return Number.isFinite(d.getTime()) ? { fecha: DIA_OFICINA.format(d), hora: HORA_OFICINA.format(d), ms: d.getTime() } : null;
+    };
+    fichajes = leerFichajesRecorrido(propias).flatMap(({ ofId, rol, inicio, fin }) => {
+      const desde = instante(inicio);
+      return desde ? [{ of: ofId.split(":")[0], rol, desde, hasta: fin ? instante(fin) : null }] : [];
+    });
+  } catch (e) {
+    console.error("[recorrido] falló la lectura de fichajes:", e);
+  }
   if (!acciones.length && [creacion, tareas, entregas, avisos, comprometidas, solicitadas].every((r) => r === null)) {
     throw new Error("No se pudo leer el recorrido en RPS ni recuperar acciones del pedido");
   }
@@ -262,7 +277,7 @@ export async function leerRecorrido(pedido: string, seccion: SeccionId): Promise
   }));
   const comprometida = ultimaComprometida((comprometidas ?? []).map((c) => ({ ...c, fecha: fecha(c.fecha) }))).get(pedido) ?? null;
   return {
-    pedido, fechaPedido, ofs, fabricacion, cierreOT, acciones, entrega, instalacion,
+    pedido, fechaPedido, ofs, fabricacion, cierreOT, acciones, fichajes, entrega, instalacion,
     comprometida, solicitada: fecha(solicitadas?.[0]?.fecha ?? null),
   };
 }
@@ -273,6 +288,9 @@ function recorridoMock(pedido: string, hoy: string): HechosRecorrido {
   const of2 = "0234622";
   const accion = (d: number, hora: string, motivo: AccionRecorrido["motivo"], por: string, of?: string, observacion: string | null = null): AccionRecorrido => ({
     fecha: dia(d), hora, motivo, por, tareas: of ? [{ ofId: `${of}:05`, observacion }] : [],
+  });
+  const fichaje = (d: number, de: string, a: string, rol: FichajeRecorrido["rol"], of: string): FichajeRecorrido => ({
+    of, rol, desde: { fecha: dia(d), hora: de }, hasta: { fecha: dia(d), hora: a },
   });
   return {
     pedido, fechaPedido: dia(-25),
@@ -286,6 +304,13 @@ function recorridoMock(pedido: string, hoy: string): HechosRecorrido {
       accion(-6, "08:00", "recuperar_pedido", "Iván", of2), accion(-6, "08:30", "empezar_planteo", "Adrián", of2),
       accion(-5, "10:00", "terminar_planteo", "Adrián", of2), accion(-5, "12:10", "aprobar", "Jaime", of2),
       accion(-4, "09:00", "completar", "Iván"),
+    ],
+    fichajes: [
+      fichaje(-22, "09:10", "11:00", "plantear", of1), fichaje(-21, "12:00", "12:40", "plantear", of1),
+      fichaje(-22, "10:05", "12:00", "plantear", of2), fichaje(-21, "12:30", "13:15", "plantear", of2),
+      fichaje(-20, "08:00", "08:15", "revisar", of2), fichaje(-20, "08:40", "09:00", "revisar", of1),
+      fichaje(-18, "10:30", "11:05", "plantear", of2),
+      fichaje(-6, "08:30", "09:10", "plantear", of2), fichaje(-5, "11:50", "12:10", "revisar", of2),
     ],
     cierreOT: null,
     fabricacion: [{ of: of1, fin: dia(-15), cerrada: true }, { of: of2, fin: dia(-2), cerrada: true }],

@@ -180,10 +180,10 @@ function Fila({ fila, ancho }: { fila: FilaRecorrido; ancho: number }) {
                     ellos y, al pasar el ratón, engordan. */}
                 <span aria-hidden="true"
                   className="absolute inset-x-0 top-1/2 flex h-1.5 -translate-y-1/2 gap-[3px] transition-[height] duration-100 group-hover:h-2.5">
-                  {partes.map((t) => (
+                  {partes.map((t, i) => (
                     <span
-                      key={t.x}
-                      className="h-full min-w-1.5 rounded-full"
+                      key={i}
+                      className={`h-full rounded-full ${t.tono === "vacio" ? "" : "min-w-2"}`}
                       style={{
                         flex: `${largo ? t.ancho / largo : 1} 1 0`,
                         background: vuelta > 1 && t.tono !== "vacio"
