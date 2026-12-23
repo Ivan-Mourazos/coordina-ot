@@ -551,7 +551,7 @@ export function paresRetenidosDe(
     .map(({ of, numope }) => ({ of, fase: numope }));
 }
 
-/** Escala nueva: 1 = poca, 2 = normal, 3 = urgente (si es 3, la fecha de
+/** Escala nueva: 1 = poca, 2 = normal, 3 = prioritario (si es 3, la fecha de
  *  planificación se respeta al 100%). Fuera de rango (null, 0, erróneo) → 1
  *  (poca), no la máxima: un dato ausente no debe disparar urgencia. */
 function prioridadDe(n: number | null): Prioridad {

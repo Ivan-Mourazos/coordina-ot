@@ -28,7 +28,7 @@ export interface EstadoOfIntegracion {
   // cogido con «Coger». Planteamientos deja corregir y generar a esa persona y
   // pone los dos técnicos en el cajetín (Iván, 23/10/2026). Vacío si nadie.
   autor: string;
-  // La prioridad del pedido (1 poca, 2 normal, 3 urgente), si el tablero ya
+  // La prioridad del pedido (1 poca, 2 normal, 3 prioritario), si el tablero ya
   // está en memoria: Planteamientos la pinta en el borde de la fila (11/11/2026).
   prioridad?: Prioridad;
 }

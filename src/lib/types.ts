@@ -250,7 +250,7 @@ export interface CompraOF {
   proveedor?: string;
 }
 
-/** Prioridad del trabajo: 1 = poca, 2 = normal, 3 = urgente. Si es 3, la
+/** Prioridad del trabajo: 1 = poca, 2 = normal, 3 = prioritario. Si es 3, la
  *  fecha de planificación se respeta al 100% (no se puede retrasar). */
 export type Prioridad = 1 | 2 | 3;
 

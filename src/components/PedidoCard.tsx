@@ -116,15 +116,15 @@ export const PedidoCardView = memo(function PedidoCardView({
           le faltaban para entrar entero: medido, el código necesita 73 px y
           con el punto solo le quedaban 65. */}
       {(mostrarFecha || mostrarPrioridad) && (
-        <div className="flex items-center gap-1 px-0.5 text-[10px] leading-tight text-text-muted">
+        <div className="flex items-center gap-0.5 px-0.5 text-[10px] leading-tight text-text-muted">
           {mostrarFecha && (
             <span className="truncate">
               {pedido.fechaPlanificacion.split("-").reverse().slice(0, 2).join("/")}
             </span>
           )}
-          {/* «11/09 · URGENTE». En letra y no en punto de color: un punto hay
+          {/* «11/09 · PRIORITARIO». En letra y no en punto de color: un punto hay
               que saber descifrarlo, y aquí hay sitio de sobra para decirlo.
-              SOLO LAS URGENTES. La normal salía en casi todos los partes (16 de
+              SOLO LOS PRIORITARIOS. La normal salía en casi todos los partes (16 de
               19 en la bandeja de hoy) y la poca prioridad no cambia lo que hay
               que hacer: lo que se busca de un vistazo es lo que corre prisa.
               Las tres siguen en el filtro de prioridad de la barra. */}
@@ -132,8 +132,8 @@ export const PedidoCardView = memo(function PedidoCardView({
             <>
               <span aria-hidden className="shrink-0 text-text-muted">·</span>
               <span
-                className={`shrink-0 font-semibold ${TINTA_PRIORIDAD[pedido.prioridad]}`}
-                title={`Prioridad ${PRIORIDAD[pedido.prioridad].label}`}
+                className={`shrink-0 font-semibold tracking-tight ${TINTA_PRIORIDAD[pedido.prioridad]}`}
+                title={`Prioridad: ${PRIORIDAD[pedido.prioridad].label}`}
               >
                 {PRIORIDAD[pedido.prioridad].label.toUpperCase()}
               </span>

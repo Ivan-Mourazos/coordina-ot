@@ -901,7 +901,7 @@ function CeldasCompactas({
         <span
           className="h-3.5 w-1 shrink-0 rounded-full"
           style={{ background: PRIORIDAD[p.prioridad].color }}
-          title={`Prioridad ${PRIORIDAD[p.prioridad].label}`}
+          title={`Prioridad: ${PRIORIDAD[p.prioridad].label}`}
         />
         <span className="pointer-events-auto">
           {onOpen ? (

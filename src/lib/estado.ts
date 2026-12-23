@@ -1,9 +1,9 @@
 import type { EstadoOF, OF, Prioridad, Rol } from "./types";
 
 // ─── Prioridad del trabajo ───────────────────────────────────────────────────
-// Escala real de OT: 1 = poca, 2 = normal, 3 = urgente. Si es 3, la fecha de
-// planificación se respeta al 100%. Colores: urgente rojo, normal ámbar, poca
-// gris. Se ordena de más urgente (3) a menos (1) → usar `rank` descendente.
+// Escala real de OT: 1 = poca, 2 = normal, 3 = prioritario. Si es 3, la fecha de
+// planificación se respeta al 100%. Colores: prioritario rojo, normal ámbar, poca
+// gris. Se ordena de más prioritario (3) a menos (1) → usar `rank` descendente.
 export interface PrioridadMeta {
   label: string;
   color: string; // sólido para el badge (Pxx)
@@ -11,11 +11,11 @@ export interface PrioridadMeta {
    *  2,5:1, así que lleva tinta oscura y conserva su color, que es lo que se
    *  reconoce. Los otros dos pasan de 4,5:1 en blanco. */
   tinta: string;
-  rank: number; // 3 urgente = más alto; para ordenar desc
+  rank: number; // 3 prioritario = más alto; para ordenar desc
 }
 
 export const PRIORIDAD: Record<Prioridad, PrioridadMeta> = {
-  3: { label: "Urgente", color: "#d23b3b", tinta: "#ffffff", rank: 3 },
+  3: { label: "Prioritario", color: "#d23b3b", tinta: "#ffffff", rank: 3 },
   2: { label: "Normal", color: "#d39a1c", tinta: "#2b1d04", rank: 2 },
   1: { label: "Poca", color: "#6b7280", tinta: "#ffffff", rank: 1 },
 };

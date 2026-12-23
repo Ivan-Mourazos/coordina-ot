@@ -173,7 +173,7 @@ export function MarcoFicha({
 
 /** La urgencia, el cliente y las familias, a la derecha del código (Iván,
  *  01/12/2026). Si no cabe todo, primero las familias se quedan en su icono y,
- *  si aún falta, «P3 Urgente» en «P3»: el sitio es para el cliente. Se mide con
+ *  si aún falta, «P3 Prioritario» en «P3»: el sitio es para el cliente. Se mide con
  *  copias que no se ven: medir lo pintado dependería de lo recién decidido. */
 function IdentidadFicha({
   cliente,
@@ -209,7 +209,7 @@ function IdentidadFicha({
       <span
         className="shrink-0 whitespace-nowrap rounded-md px-1.5 py-0.5 text-[10px] font-bold"
         style={{ background: PRIORIDAD[prioridad].color, color: PRIORIDAD[prioridad].tinta }}
-        title={`Prioridad ${PRIORIDAD[prioridad].label}`}
+        title={`Prioridad: ${PRIORIDAD[prioridad].label}`}
       >
         P{prioridad}
         {corta ? <span className="sr-only"> {PRIORIDAD[prioridad].label}</span> : ` ${PRIORIDAD[prioridad].label}`}
