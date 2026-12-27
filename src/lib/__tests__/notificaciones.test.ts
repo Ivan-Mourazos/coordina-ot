@@ -5,7 +5,6 @@ import {
   descartesDePedido,
   esDescartable,
   identidadAviso,
-  pedidoFueraDelTablero,
   type AvisoSuelto,
 } from "../notificaciones";
 import type { OF, Pedido } from "../types";
@@ -163,36 +162,6 @@ describe("identidadAviso", () => {
 });
 
 describe("aplicarDescartes", () => {
-  it("con la lista INCOMPLETA se lleva por delante descartes que sí valían", () => {
-    // No es un fallo de esta función —hace lo que promete— sino la trampa que
-    // tiene, y por eso está escrita aquí: quien la llame tiene que pasarle
-    // TODOS los avisos vivos.
-    //
-    // Pasó de verdad. Los avisos de nota salen de un fetch, y en el primer
-    // render de la página todavía no habían llegado; la poda concluía que sus
-    // descartes ya no apagaban nada y los tiraba. Al contestar el fetch, las
-    // notas volvían a salir sin descarte y la campana las cantaba otra vez: en
-    // cada recarga resucitaban las notas ya vistas.
-    //
-    // Board no poda hasta que las notas han llegado alguna vez. Este test es
-    // para que se entienda POR QUÉ está esa espera, si alguien la quita.
-    const p = pedido("1", [of("a")]);
-    const nota = agruparAvisos([
-      { tipo: "notaNueva", pedido: p, of: null, clave: "nota:42", texto: "ojo con la cota" },
-    ]);
-    const yaVisto = [identidadAviso(nota[0], "ot")];
-
-    // Con la nota delante, el descarte la apaga y se conserva.
-    const conNota = aplicarDescartes(nota, yaVisto);
-    expect(conNota.visibles).toHaveLength(0);
-    expect(conNota.vigentes).toEqual(yaVisto);
-
-    // Sin ella —porque aún no ha cargado— el descarte se da por muerto…
-    expect(aplicarDescartes([], yaVisto).vigentes).toEqual([]);
-    // …y si se guardara eso, al llegar la nota volvería a sonar.
-    expect(aplicarDescartes(nota, []).visibles).toHaveLength(1);
-  });
-
   it("abrir un aviso apaga ese y nada más", () => {
     const p = pedido("1", [of("a"), of("b")]);
     const items = agruparAvisos([
@@ -288,47 +257,11 @@ describe("avisos de nota", () => {
     expect(items.map((i) => i.texto)).toEqual(["falta el croquis", "y el material"]);
   });
 
-  it("se puede descartar: leer el recado apaga la campana", () => {
-    expect(esDescartable(agruparAvisos([nota("n1", "x")])[0])).toBe(true);
-  });
-
-  it("descartar una nota no apaga la siguiente", () => {
-    // La identidad lleva el id de la nota. Sin eso, "pedido + tipo + las OF"
-    // era el mismo texto para las dos —una nota no cuelga de ninguna OF— y el
-    // recado de mañana nacía ya apagado.
-    const items = agruparAvisos([nota("n1", "x"), nota("n2", "y")]);
-    const [uno, dos] = items.map((i) => identidadAviso(i, "ot"));
-    expect(uno).not.toBe(dos);
-
-    const { visibles } = aplicarDescartes(items, [uno]);
-    expect(visibles.map((i) => i.texto)).toEqual(["y"]);
-  });
-
-  it("el descarte se poda cuando la nota deja de ser reciente", () => {
-    const items = agruparAvisos([nota("n2", "y")]);
-    // El descarte de una nota que ya no está no puede quedarse guardado: si
-    // no, volvería a apagar un aviso con esa misma identidad.
-    const { vigentes } = aplicarDescartes(items, ["1:notaNueva:nota:n1"]);
-    expect(vigentes).toEqual([]);
-  });
-
-  it("una nota vista sigue apagada cuando el pedido pasa a Producción", () => {
-    // Al pasar, el pedido sale del tablero y la nota se cuelga de un pedido
-    // sustituto (`pedidoFueraDelTablero`), con otro id. Con el id del pedido
-    // en la identidad, la nota ya leída volvía a sonar.
-    const enTablero = agruparAvisos([nota("n1", "x")]);
-    const fuera = agruparAvisos([{ ...nota("n1", "x"), pedido: pedidoFueraDelTablero(p.codigo) }]);
-    const descartes = aplicarDescartes(enTablero, [identidadAviso(enTablero[0], "ot")], "ot").vigentes;
-    const r = aplicarDescartes(fuera, descartes, "ot");
-    expect(r.visibles).toEqual([]);
-    expect(r.vigentes).toHaveLength(1);
-  });
-
-  it("los descartes de nota guardados con el id del pedido siguen valiendo", () => {
-    const fuera = agruparAvisos([{ ...nota("n1", "x"), pedido: pedidoFueraDelTablero(p.codigo) }]);
-    const r = aplicarDescartes(fuera, ["ot:1:notaNueva:nota:n1"], "ot");
-    expect(r.visibles).toEqual([]);
-    expect(r.vigentes).toEqual(["ot:1:notaNueva:nota:n1"]);
+  it("no pasan por los descartes del navegador: lo leído va en la cuenta (notas-vistas)", () => {
+    const items = agruparAvisos([nota("7", "x")]);
+    expect(esDescartable(items[0])).toBe(false);
+    // Uno viejo que quedara guardado no puede callar una mención nueva.
+    expect(aplicarDescartes(items, ["ot:notaNueva:nota:7"], "ot").visibles).toHaveLength(1);
   });
 });
 
@@ -368,10 +301,10 @@ describe("dos secciones comparten la lista de descartes", () => {
 });
 
 describe("ver como Dirección conserva los descartes personales", () => {
-  it("las notas y reescaneos siguen apagados tras entrar y salir varias veces", () => {
+  it("los avisos y reescaneos siguen apagados tras entrar y salir varias veces", () => {
     const p = pedido("1", [of("a")]);
     const items = agruparAvisos([
-      { tipo: "notaNueva", pedido: p, of: null, clave: "nota:7", texto: "ojo" },
+      { tipo: "devuelta", pedido: p, of: p.ofs[0] },
       { tipo: "parteNuevo", pedido: p, of: null, clave: "scan:7" },
     ]);
     let guardados = items.map((i) => identidadAviso(i, "ot"));
@@ -390,16 +323,16 @@ describe("ver como Dirección conserva los descartes personales", () => {
 describe("abrir el pedido apaga sus avisos deducidos", () => {
   // Los de movimiento se apagan contra el servidor al abrir el pedido, pero los
   // deducidos solo se apagaban pulsando su entrada EN la campana. Quien abría
-  // el pedido desde el tablero y leía la nota se quedaba el aviso puesto para
+  // el pedido desde el tablero y lo atendía se quedaba el aviso puesto para
   // siempre: "siempre se repiten".
   const p1 = pedido("1", [of("a"), of("b")]);
   const p2 = pedido("2", [of("c")]);
 
   it("apaga todos los del pedido que se abre", () => {
-    // Abrir el pedido enseña sus OF y sus notas: se han visto todas, no una.
+    // Abrir el pedido enseña todas sus OF: se han visto todas, no una.
     const items = agruparAvisos([
       { tipo: "revisar", pedido: p1, of: p1.ofs[0] },
-      { tipo: "notaNueva", pedido: p1, of: null, clave: "nota:7", texto: "ojo" },
+      { tipo: "devuelta", pedido: p1, of: p1.ofs[1] },
     ]);
     expect(descartesDePedido(items, "1", "ot")).toHaveLength(2);
   });

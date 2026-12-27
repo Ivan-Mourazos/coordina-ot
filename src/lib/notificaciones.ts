@@ -266,7 +266,8 @@ export function agruparAvisos(sueltos: readonly AvisoSuelto[]): NotifItem[] {
 // sin fin: no puede tener más entradas que avisos vivos.
 
 /** Los avisos que se deducen mirando la OF, los únicos que hay que descartar a
- *  mano. Los de movimiento ya se apagan por su `clave` contra el servidor. */
+ *  mano. Los de movimiento ya se apagan por su `clave` contra el servidor, y las
+ *  notas también (ver notas-vistas.ts). */
 const DEDUCIDOS: ReadonlySet<NotifTipo> = new Set<NotifTipo>([
   "revisar",
   "devuelta",
@@ -277,11 +278,6 @@ const DEDUCIDOS: ReadonlySet<NotifTipo> = new Set<NotifTipo>([
   "ofNueva",
   // Igual que la de arriba: sale de mirar el pedido (`ofsLlegadas`).
   "ofLlegada",
-  // La nota de un compañero no es un movimiento (no hay fila del registro que
-  // marcar) y tampoco se apagaba sola, así que se quedaba encendida hasta que
-  // la nota dejaba de contar como reciente: leías el recado y la campana
-  // seguía con el punto puesto durante días.
-  "notaNueva",
   // Solo se apagaba con "Ya lo he visto", que lo apaga para TODOS: quien quería
   // quitárselo de encima se lo quitaba también a quien sí le importaba. Ahora
   // cada uno lo quita de su campana y el distintivo del pedido se queda.
@@ -294,16 +290,8 @@ export const esDescartable = (item: NotifItem): boolean => DEDUCIDOS.has(item.ti
 
 /** La situación que apaga un descarte, sin decir de qué lista es. */
 function situacionAviso(item: NotifItem): string {
-  // Una nota no va por OF sino por pedido, así que "las OF concretas" no la
-  // distingue de la siguiente: sin el id de la nota, apagar el recado de hoy
-  // apagaría también el de mañana. Su `clave` (`nota:<id>`) sí es única.
-  // El parte re-escaneado, igual: su `clave` lleva la marca del escaneo, así que
-  // quitar el aviso de hoy no se traga el de un re-escaneo posterior.
-  //
-  // La nota, además, SIN el pedido: su id ya es único, y el pedido cambia de id
-  // al pasar a Producción (sale del tablero y la nota se cuelga de
-  // `pedidoFueraDelTablero`). Con él dentro, la nota ya leída volvía a sonar.
-  if (item.tipo === "notaNueva") return `${item.tipo}:${item.clave ?? ""}`;
+  // El parte re-escaneado no va por OF: su `clave` lleva la marca del escaneo,
+  // así que quitar el aviso de hoy no se traga el de un re-escaneo posterior.
   if (item.tipo === "parteNuevo" || item.tipo === "partePasado")
     return `${item.pedido.id}:${item.tipo}:${item.clave ?? ""}`;
   const ofs = item.ofs
@@ -341,16 +329,8 @@ function partesDescarte(clave: string): { seccion: SeccionId; situacion: string 
   const corte = clave.indexOf(":");
   const cabeza = corte < 0 ? "" : clave.slice(0, corte);
   return esSeccionId(cabeza)
-    ? { seccion: cabeza, situacion: sinPedidoSiEsNota(clave.slice(corte + 1)) }
-    : { seccion: SECCION_POR_DEFECTO, situacion: sinPedidoSiEsNota(clave) };
-}
-
-/** Los descartes de nota guardados antes del 01/12/2026 llevan el id del
- *  pedido delante (`<pedido>:notaNueva:nota:<id>`); se leen sin él para que
- *  sigan apagando la misma nota. */
-function sinPedidoSiEsNota(situacion: string): string {
-  const i = situacion.indexOf("notaNueva:");
-  return i > 0 ? situacion.slice(i) : situacion;
+    ? { seccion: cabeza, situacion: clave.slice(corte + 1) }
+    : { seccion: SECCION_POR_DEFECTO, situacion: clave };
 }
 
 /** Los descartes que deja abrir un pedido: sus avisos deducidos, todos.
@@ -361,8 +341,7 @@ function sinPedidoSiEsNota(situacion: string): string {
  *  guardando su identidad.
  *
  *  TODOS los del pedido, y no el que se haya pulsado: el detalle enseña sus OF
- *  y sus notas de una vez. Es la diferencia con pulsar una entrada de la
- *  campana, que apaga solo esa porque solo se ha atendido esa. */
+ *  de una vez. Es la diferencia con pulsar una entrada de la campana, que apaga solo esa porque solo se ha atendido esa. */
 export function descartesDePedido(
   items: readonly NotifItem[],
   pedidoId: string,

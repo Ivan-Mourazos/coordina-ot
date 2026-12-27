@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { avisosPendientes, leerMarca, marcarVistas, resumenAviso, type AvisoPedido, type MarcaAvisos, type TonoAviso } from "@/lib/avisos-belen";
-import { fmtCuandoNota, type NotaPedido } from "@/lib/nota-pedido";
+import { avisosPorPedido, resumenAviso, type AvisoPedido, type TonoAviso } from "@/lib/avisos-belen";
+import { fmtCuandoNota } from "@/lib/nota-pedido";
+import { useNotasAvisos } from "@/lib/useNotasAvisos";
 import { usePopover } from "@/lib/usePopover";
 import { usePersonas } from "../notas/usePersonas";
 import { TextoNota } from "../notas/TextoNota";
@@ -20,76 +20,22 @@ const inicial = (nombre: string) => nombre.trim().charAt(0).toUpperCase() || "?"
 
 export function AvisosBelen({ miId, onAbrir }: { miId: string | null; onAbrir: (pedido: string) => void }) {
   const { open, setOpen, ref, panelRef, idPanel } = usePopover<HTMLDivElement>({ separacion: 8 });
-  // Clave nueva a propósito: la vieja era la lista de ids vistos, y con ella
-  // seguían saliendo todas las de antes (lib/avisos-belen.ts).
-  const clave = `coordina.belen.avisos-notas:${miId ?? "local"}`;
-  const [notas, setNotas] = useState<NotaPedido[]>([]);
-  // Tus destinos («persona:belen», «seccion:produccion»): dicen por qué te
-  // llega cada nota y qué mención es la tuya.
-  const [misDestinos, setMisDestinos] = useState<string[]>([]);
-  // El «hoy»/«ayer» de cada aviso se cuenta desde la última consulta.
-  const [ahora, setAhora] = useState("");
+  // `destinos` («persona:belen», «seccion:produccion») dice por qué te llega
+  // cada nota y qué mención es la tuya.
+  const { notas, destinos: misDestinos, ahora, estado, marcar, consultar } = useNotasAvisos(miId, { irAEntrar: true });
   const personas = usePersonas();
   const nombreDe = (id: string) => personas.find((p) => p.id === id)?.nombre;
-  const [marca, setMarca] = useState<MarcaAvisos | null>(null);
-  const [estado, setEstado] = useState<"cargando" | "listo" | "error">("cargando");
-  const [intento, setIntento] = useState(0);
-
-  useEffect(() => {
-    let vivo = true;
-    void Promise.resolve().then(() => {
-      if (!vivo) return;
-      let guardado: string | null = null;
-      try { guardado = localStorage.getItem(clave); } catch { /* Sin almacenamiento: empieza ahora. */ }
-      const m = leerMarca(guardado, new Date().toISOString());
-      setMarca(m);
-      if (!guardado) {
-        try {
-          localStorage.setItem(clave, JSON.stringify(m));
-          localStorage.removeItem(`coordina.belen.notas-vistas:${miId ?? "local"}`);
-        } catch { /* Funciona también sin almacenamiento. */ }
-      }
-    });
-    return () => { vivo = false; };
-  }, [clave, miId]);
-
-  useEffect(() => {
-    const ctl = new AbortController();
-    const pedir = async () => {
-      try {
-        const r = await fetch("/api/notas-recientes", { cache: "no-store", signal: ctl.signal });
-        if (r.status === 401) { window.location.href = "/entrar"; return; }
-        if (!r.ok) throw new Error("No se pudieron comprobar las notas");
-        const d = await r.json() as { avisos: NotaPedido[]; destinos?: string[] };
-        if (!ctl.signal.aborted) { setNotas(d.avisos); setMisDestinos(d.destinos ?? []); setAhora(new Date().toISOString()); setEstado("listo"); }
-      } catch { if (!ctl.signal.aborted) setEstado("error"); }
-    };
-    void pedir();
-    const id = setInterval(() => void pedir(), 30_000);
-    return () => { ctl.abort(); clearInterval(id); };
-  }, [intento]);
-
-  function guardar(m: MarcaAvisos) {
-    try { localStorage.setItem(clave, JSON.stringify(m)); } catch { /* Funciona también sin almacenamiento. */ }
-  }
-  const avisos = marca === null ? [] : avisosPendientes(notas, marca, miId);
-  const cuantas = avisos.reduce((n, a) => n + a.notas.length, 0);
+  const avisos = avisosPorPedido(notas);
+  const cuantas = notas.length;
   // Al abrir el pedido se dan por vistas todas sus notas: se leen juntas en
   // la pestaña Notas.
   const ver = (aviso: AvisoPedido) => {
-    if (marca) {
-      const m = marcarVistas(marca, aviso.notas.map((n) => n.id), notas);
-      setMarca(m);
-      guardar(m);
-    }
+    void marcar(aviso.notas.map((n) => n.id));
     setOpen(false);
     onAbrir(aviso.pedido);
   };
-  const marcarTodo = () => {
-    const m: MarcaAvisos = { desde: new Date().toISOString(), vistas: [] };
-    setMarca(m);
-    guardar(m);
-  };
+  // Solo las que hay ahora en la campana, una a una: nada de fechas de corte.
+  const marcarTodo = () => void marcar(notas.map((n) => n.id));
 
   return (
     <div ref={ref} className="relative">
@@ -112,8 +58,8 @@ export function AvisosBelen({ miId, onAbrir }: { miId: string | null; onAbrir: (
           )}
         </div>
         {estado === "cargando" && <p role="status" className="px-1 py-3 text-sm text-text-muted">Comprobando notas…</p>}
-        {estado === "error" && <p role="alert" className="px-1 py-2 text-sm text-text-muted">No se pudieron comprobar las notas. <button type="button" onClick={() => setIntento((n) => n + 1)} className="underline">Reintentar</button></p>}
-        {estado === "listo" && marca !== null && cuantas === 0 && (
+        {estado === "error" && <p role="alert" className="px-1 py-2 text-sm text-text-muted">No se pudieron comprobar las notas. <button type="button" onClick={() => void consultar()} className="underline">Reintentar</button></p>}
+        {estado === "listo" && cuantas === 0 && (
           <div className="flex flex-col items-center gap-2 px-4 py-6 text-center">
             <span aria-hidden="true" className="grid size-10 place-items-center rounded-full bg-[var(--hero-relleno)] text-text-muted">
               <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="2"><path d="M20 6 9 17l-5-5" strokeLinecap="round" strokeLinejoin="round" /></svg>

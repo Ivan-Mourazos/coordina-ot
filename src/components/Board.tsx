@@ -56,6 +56,8 @@ import { Herramientas } from "./Herramientas";
 import { BuscadorGlobal } from "./BuscadorGlobal";
 import { HistorialDrawer } from "./HistorialDrawer";
 import { usePersonas } from "./notas/usePersonas";
+import { CLAVE_DESCARTES, guardarDescartes, idNotaDeDescarte } from "@/lib/notas-vistas";
+import { useNotasAvisos } from "@/lib/useNotasAvisos";
 import { DireccionCasa } from "./DireccionCasa";
 import {
   agruparAvisos,
@@ -105,7 +107,6 @@ import {
 import { cambiarRevisor, puedeCambiarRevisor, traspasarAutor } from "@/lib/traspaso";
 import { MOTIVO_CAMBIO_REVISOR, type AvisoMovimiento } from "@/lib/avisos";
 import { OPERARIO_SISTEMA } from "@/lib/pedido-scan";
-import type { NotaPedido } from "@/lib/nota-pedido";
 import { animarPaseAProduccion } from "@/lib/paseAnimado";
 import {
   FILTROS_INICIALES,
@@ -250,20 +251,25 @@ function leerIdentidadGuardada(): string | null {
   }
 }
 
+/** El id de la nota de un aviso `notaNueva`: su `clave` es `nota:<id>`. */
+const idDeNota = (item: NotifItem): number => Number(item.clave?.slice("nota:".length));
+
 /** Avisos deducidos que ya se abrieron, GUARDADOS POR TÉCNICO.
  *
  *  Por técnico y no en una lista común porque "listo para pasar" le llega a
  *  todos los implicados en el pedido: con una sola lista, apagarlo uno se lo
  *  apagaría al compañero que entrara después en el mismo puesto. */
-const DESCARTES_KEY = "coordina-avisos-descartados";
 function leerDescartes(operarioId: string | null): string[] {
   if (typeof window === "undefined" || !operarioId) return [];
   try {
-    const crudo = localStorage.getItem(`${DESCARTES_KEY}:${operarioId}`);
+    const crudo = localStorage.getItem(`${CLAVE_DESCARTES}:${operarioId}`);
     const val: unknown = crudo ? JSON.parse(crudo) : null;
     // Se filtra por tipo: si lo guardado está corrupto, lo peor que puede pasar
     // es volver a ver un aviso, nunca reventar el tablero al arrancar.
-    return Array.isArray(val) ? val.filter((x): x is string => typeof x === "string") : [];
+    // Los de notas no son de aquí: los sube a la cuenta notas-vistas.ts.
+    return Array.isArray(val)
+      ? val.filter((x): x is string => typeof x === "string" && idNotaDeDescarte(x) === null)
+      : [];
   } catch {
     return [];
   }
@@ -642,36 +648,12 @@ export function Board({
   // sección mía o me tienen en su público). Desde el 16/11/2026 lo decide el
   // servidor con la sesión; antes llegaban todas las del equipo y la campana
   // sonaba por cualquier nota. `misDestinos` dice por qué me llega cada una.
-  const [notasRecientes, setNotasRecientes] = useState<NotaPedido[]>([]);
+  // Lo leído va por cuenta, no por navegador (ver notas-vistas.ts).
+  const { notas: notasRecientes, destinos: misDestinos, marcar: marcarNotas } = useNotasAvisos(miId);
   // Partes re-escaneados de pedidos de esta lista que ya están pasados. Llegan
   // con el tablero (ver `Tablero.partesPasados`) y solo sirven a la campana.
   const [partesPasados, setPartesPasados] = useState<PartePasadoTablero[]>([]);
-  const [misDestinos, setMisDestinos] = useState<string[]>([]);
   const personas = usePersonas();
-  // Si las notas han llegado del servidor ALGUNA VEZ. Sin esto la poda de
-  // descartes de más abajo se lleva por delante los de las notas en el primer
-  // render, cuando todavía no ha contestado el fetch. Ver allí.
-  const [notasCargadas, setNotasCargadas] = useState(false);
-  useEffect(() => {
-    let vivo = true;
-    const cargar = () => {
-      fetch("/api/notas-recientes", { cache: "no-store" })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((d: { avisos: NotaPedido[]; destinos?: string[] } | null) => {
-          if (!vivo || !d) return;
-          setNotasRecientes(d.avisos);
-          setMisDestinos(d.destinos ?? []);
-          setNotasCargadas(true);
-        })
-        .catch(() => {});
-    };
-    cargar();
-    const id = setInterval(cargar, 30_000);
-    return () => {
-      vivo = false;
-      clearInterval(id);
-    };
-  }, []);
 
   // Fase cuyo "+N más" está desplegado en mi zona (null = ninguno).
   const [faseAbierta, setFaseAbierta] = useState<string | null>(null);
@@ -1460,15 +1442,13 @@ export function Board({
     setDescartes({ opId: miId, claves: leerDescartes(miId) });
   } else if (
     !espectador &&
-    notasCargadas &&
     // Y los pedidos que hay delante tienen que ser LOS DE ESTA SECCIÓN. Al
     // volver de Diseño Gráfico a Oficina Técnica, la sección cambia en el acto
     // pero los pedidos siguen siendo los de antes —o ninguno— hasta que
     // contesta el fetch; en esa ventana la poda creía estar mirando OT sin un
     // solo aviso vivo y se llevaba por delante todos sus descartes. Al
     // siguiente render los avisos volvían a salir sin apagar, y la campana los
-    // cantaba otra vez. Es el mismo fallo que ya cubría `notasCargadas`: podar
-    // contra una foto incompleta.
+    // cantaba otra vez: es podar contra una foto incompleta.
     seccionDeLosPedidos === seccionActual &&
     vigentes.length !== descartes.claves.length
   ) {
@@ -1477,27 +1457,15 @@ export function Board({
     // otra vez —te devuelven la misma OF por segunda vez y te enteras—. De
     // paso, la lista guardada no puede crecer más que los avisos vivos.
     //
-    // NO SE PODA HASTA QUE HAYAN LLEGADO LAS NOTAS, y esto no es una
-    // precaución teórica: era un fallo que se veía. `notasRecientes` empieza
-    // vacío y se llena por fetch, así que en el primer render NINGÚN aviso de
-    // nota existe todavía; la poda concluía que sus descartes ya no apagaban
-    // nada y los borraba de localStorage. Cuando el fetch contestaba, las
-    // notas volvían a salir SIN descarte y la campana las cantaba otra vez.
-    // O sea: cada recarga de la página resucitaba los avisos de notas ya
-    // vistas, que es lo que el equipo describía como "vuelven a salir notas
-    // más antiguas".
-    //
-    // Los demás avisos deducidos salen del tablero, que llega con el HTML, así
-    // que a ellos no les pasa. Si el fetch de notas falla no se poda en toda la
-    // sesión, y eso está bien: no podar solo deja crecer una lista de textos,
-    // mientras que podar de más resucita avisos que alguien ya atendió.
+    // Las notas ya no pasan por aquí: podarlas antes de que llegaran las
+    // resucitaba en cada recarga. Ahora se guardan en la cuenta.
     setDescartes({ opId: miId, claves: vigentes });
   }
   useEffect(() => {
     // Mirar como Dirección no debe modificar la memoria de avisos del técnico.
     if (espectador || !descartes.opId) return;
     try {
-      localStorage.setItem(`${DESCARTES_KEY}:${descartes.opId}`, JSON.stringify(descartes.claves));
+      guardarDescartes(localStorage, descartes.opId, descartes.claves);
     } catch {}
   }, [descartes, espectador]);
 
@@ -1509,11 +1477,16 @@ export function Board({
     (pedidoId: string, ofIds?: readonly string[]) => {
       if (!miId) return;
 
-      // Los DEDUCIDOS (nota nueva, listo para pasar, OF nueva, devuelta…) no
-      // tienen fila que marcar en el servidor: se apagan guardando su
-      // identidad, igual que al pulsarlos en la campana. Sin esto solo los
+      // Las NOTAS del pedido, en la cuenta.
+      void marcarNotas(
+        notifItemsRef.current.filter((i) => i.tipo === "notaNueva" && i.pedido.id === pedidoId).map(idDeNota),
+      );
+
+      // Los DEDUCIDOS (listo para pasar, OF nueva, devuelta…) no tienen fila
+      // que marcar en el servidor: se apagan guardando su identidad, igual que
+      // al pulsarlos en la campana. Sin esto solo los
       // apagaba la campana, así que quien abría el pedido desde el tablero y
-      // leía la nota se quedaba el aviso puesto para siempre.
+      // lo atendía se quedaba el aviso puesto para siempre.
       //
       // Por refs y no por dependencias: esto lo llama cada apertura de pedido,
       // y meter `notifItems` en las dependencias recrearía el callback —y con
@@ -1540,7 +1513,7 @@ export function Board({
         body: JSON.stringify({ operarioId: miId, claves }),
       }).catch(() => {});
     },
-    [miId],
+    [miId, marcarNotas],
   );
   const abrirPedido = useCallback(
     (pedidoId: string) => {
@@ -1566,6 +1539,7 @@ export function Board({
   }
   const irANotificacion = useCallback(
     (destino: Vista, item: NotifItem) => {
+      if (item.tipo === "notaNueva") void marcarNotas([idDeNota(item)]);
       if (esDescartable(item)) {
         const clave = identidadAviso(item, seccionActual);
         setDescartes((prev) =>
@@ -1599,7 +1573,7 @@ export function Board({
       }
       abrirPedido(item.pedido.id);
     },
-    [abrirPedido, seccionActual, cambiarSeccion, verAvisosDe],
+    [abrirPedido, seccionActual, cambiarSeccion, verAvisosDe, marcarNotas],
   );
   /** Quitar un aviso de MI campana sin abrir el pedido. A nadie más se le
    *  apaga: el descarte vive en este navegador y a nombre de quien lo pulsa. */

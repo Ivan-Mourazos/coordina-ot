@@ -2,12 +2,14 @@ import {
   claveDestino,
   esSeccionMencionable,
   extraerMenciones,
+  trocearTexto,
   type Destino,
   type NotaPedido,
   type NotaPublica,
 } from "../nota-pedido";
+import { instanteAviso, type AvisoNotaVisto } from "../notas-vistas";
 import { OPERARIO_SISTEMA } from "../pedido-scan";
-import { getDb } from "./estado-db";
+import { getDb, marcarAvisosVistos } from "./estado-db";
 import type { Lector } from "./lector-notas";
 
 // ─── Notas de pedido (SQLite propio) ─────────────────────────────────────────
@@ -177,12 +179,32 @@ export interface OpcionesNota {
   enConsultaPublica: boolean;
 }
 
+/** Cuántas veces nombra el texto a cada destino, por su clave. */
+function vecesMencionado(texto: string): Map<string, number> {
+  const veces = new Map<string, number>();
+  for (const t of trocearTexto(texto)) {
+    if (t.tipo !== "mencion") continue;
+    const clave = claveDestino(t.destino);
+    veces.set(clave, (veces.get(clave) ?? 0) + 1);
+  }
+  return veces;
+}
+
 /** Reescribe público y menciones de una nota.
  *
  *  Lo que ya estaba conserva su fecha (INSERT OR IGNORE): así, al editar, solo
  *  avisan los recién añadidos. Lo que se quita, se borra. `para` undefined =
- *  el público no cambia. */
-function guardarDestinos(id: number, texto: string, para: Destino[] | undefined, ahora: string): void {
+ *  el público no cambia.
+ *
+ *  Añadir OTRA mención a quien ya la tenía también es nombrarlo de nuevo, y
+ *  estrena fecha (27/12/2026). Corregir el texto dejando las que había, no. */
+function guardarDestinos(
+  id: number,
+  texto: string,
+  para: Destino[] | undefined,
+  ahora: string,
+  textoAnterior = "",
+): void {
   const db = getDb();
   const sincronizar = (tabla: "nota_audiencia" | "nota_mencion", lista: Destino[]) => {
     const claves = JSON.stringify(lista.map(claveDestino));
@@ -195,6 +217,10 @@ function guardarDestinos(id: number, texto: string, para: Destino[] | undefined,
   };
   if (para !== undefined) sincronizar("nota_audiencia", para);
   sincronizar("nota_mencion", extraerMenciones(texto));
+  const antes = vecesMencionado(textoAnterior);
+  const renovar = db.prepare(`UPDATE nota_mencion SET creado_at = ? WHERE nota_id = ? AND (tipo || ':' || destino) = ?`);
+  for (const [clave, veces] of vecesMencionado(texto))
+    if (veces > (antes.get(clave) ?? 0)) renovar.run(ahora, id, clave);
 }
 
 /** Añade una nota y devuelve la que quedó guardada, ya con su id. */
@@ -281,9 +307,10 @@ export function editarNota(
   const db = getDb();
   return db.transaction(() => {
     // Una respuesta no tiene público propio: lo que llegue de él se ignora.
-    const esRespuesta =
-      (db.prepare(`SELECT raiz_id FROM nota_pedido WHERE id = ?`).get(id) as { raiz_id: number | null } | undefined)
-        ?.raiz_id != null;
+    const anterior = db.prepare(`SELECT raiz_id, texto FROM nota_pedido WHERE id = ?`).get(id) as
+      | { raiz_id: number | null; texto: string }
+      | undefined;
+    const esRespuesta = anterior?.raiz_id != null;
     if (esRespuesta) opc = {};
     const consulta = opc.enConsultaPublica === undefined ? null : opc.enConsultaPublica ? 1 : 0;
     const cambio = db
@@ -295,7 +322,7 @@ export function editarNota(
       )
       .run(texto, ahora, consulta, consulta, id, operarioId).changes;
     if (cambio === 0) return false;
-    guardarDestinos(id, texto, opc.para, ahora);
+    guardarDestinos(id, texto, opc.para, ahora, anterior?.texto);
     // Restringida nunca es pública, la haya marcado o no.
     db.prepare(
       `UPDATE nota_pedido SET en_consulta_publica = 0, publica = 0
@@ -413,4 +440,61 @@ export function leerAvisosNotas(lector: Lector, dias: number, ahora = new Date()
     .all({ ...paramsLector(lector), desde }) as (Fila & { aviso_at: string })[];
   const notas = completar(filas);
   return notas.map((n, i) => ({ ...n, avisoAt: filas[i].aviso_at }));
+}
+
+// ─── Lo leído, por cuenta (27/12/2026) ───────────────────────────────────────
+// En `aviso_visto`, con los traspasos: `nota:<id>:<cuándo llegó el aviso>`. La
+// fecha va en la clave para que una mención posterior sea un aviso distinto.
+
+const PREFIJO_VISTA = "nota:";
+
+/** Hasta qué aviso de cada nota ha leído esta persona. */
+function notasVistas(operarioId: string): Map<number, string> {
+  const filas = getDb()
+    .prepare("SELECT clave FROM aviso_visto WHERE operario_id = ? AND clave GLOB 'nota:*'")
+    .all(operarioId) as { clave: string }[];
+  const vistas = new Map<number, string>();
+  for (const { clave } of filas) {
+    const corte = clave.indexOf(":", PREFIJO_VISTA.length);
+    const id = Number(clave.slice(PREFIJO_VISTA.length, corte));
+    const at = clave.slice(corte + 1);
+    if (at > (vistas.get(id) ?? "")) vistas.set(id, at);
+  }
+  return vistas;
+}
+
+/** `leerAvisosNotas` sin los que esta persona ya leyó. */
+export function leerAvisosNotasSinVer(lector: Lector, dias: number, ahora = new Date()): NotaPedido[] {
+  const vistas = notasVistas(lector.id);
+  return leerAvisosNotas(lector, dias, ahora).filter((n) => instanteAviso(n) > (vistas.get(n.id) ?? ""));
+}
+
+/** Apunta avisos de nota como leídos. Lo que no sea un aviso de esta persona se
+ *  ignora.
+ *
+ *  `heredadas` son las que un navegador guardaba solo por id, sin decir qué
+ *  versión se leyó: cuentan como el aviso original. Si después se añadió una
+ *  mención, vuelve a sonar una vez; peor sería callarla. */
+export function marcarNotasVistas(
+  lector: Lector,
+  dias: number,
+  vistas: readonly AvisoNotaVisto[],
+  heredadas: readonly number[] = [],
+  ahora = new Date(),
+): void {
+  const avisos = new Map(leerAvisosNotas(lector, dias, ahora).map((n) => [n.id, n]));
+  const claves: string[] = [];
+  for (const { id, avisoAt } of vistas) {
+    const nota = avisos.get(id);
+    if (!nota) continue;
+    // Nunca más allá del aviso que hay: una fecha futura callaría menciones
+    // que aún no se han escrito.
+    const actual = instanteAviso(nota);
+    claves.push(`${PREFIJO_VISTA}${id}:${avisoAt < actual ? avisoAt : actual}`);
+  }
+  for (const id of heredadas) {
+    const nota = avisos.get(id);
+    if (nota) claves.push(`${PREFIJO_VISTA}${id}:${nota.creadoAt}`);
+  }
+  marcarAvisosVistos(lector.id, claves);
 }

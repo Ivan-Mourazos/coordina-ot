@@ -12,6 +12,13 @@ plegar y «Resuelta» (migración 21). Decisiones: resolver lo puede cualquiera 
 conversación, solo en la raíz; una respuesta nueva la reabre. En la consulta pública salen
 las respuestas de una raíz pública. El aviso al autor del padre sale como «Fulano te responde».
 
+**Fase 3, notas (27/12/2026):** lo leído se guarda por cuenta en `aviso_visto`
+(`nota:<id>:<cuándo llegó el aviso>`) y lo comparten las dos campanas (`src/lib/notas-vistas.ts`).
+Una mención añadida al editar es un aviso nuevo; corregir el texto, no. De cada navegador se
+suben una vez solo las notas marcadas una a una: la fecha «desde» de Producción no, porque se
+ponía sola. Siguen por navegador los avisos deducidos (por revisar, devuelta, OF nueva, listo
+para pasar, parte re-escaneado) y el panel de Novedades.
+
 ## Problema
 
 Hoy la campana avisa de cualquier nota de otra persona en cualquier pedido de tu lista
@@ -128,7 +135,7 @@ Nadie gana ni pierde visibilidad sobre notas viejas.
    solo para…», casilla de consulta pública, autocompletado `@`, etiquetas, nueva
    regla de la campana (también en `AvisosBelen`). Es lo que quita el ruido.
 2. **Respuestas anidadas**, plegar y «resuelto».
-3. **Leído en servidor** (opcional): los avisos personales marcados como leídos en la BD
+3. **Leído en servidor** (hecho para las notas): los avisos personales marcados como leídos en la BD
    en vez de en `localStorage`, para que no vuelvan a sonar en otro PC.
 
 ## Fuera de alcance
