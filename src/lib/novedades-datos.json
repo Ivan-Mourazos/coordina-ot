@@ -1,5 +1,17 @@
 [
   {
+    "id": "2026-12-27",
+    "hasta": "1866d9e",
+    "cambios": [
+      {
+        "tipo": "arreglado",
+        "titulo": "Las notas que ya leíste no vuelven a avisarte en otro equipo",
+        "detalle": "Lo leído va con tu cuenta. La primera vez puede reaparecer alguna nota antigua.",
+        "tanda": 1
+      }
+    ]
+  },
+  {
     "id": "2026-12-22",
     "hasta": "dd2d920",
     "cambios": [
