@@ -381,6 +381,10 @@ export interface OF {
    *  nombre y pasaba por revisada. Este campo dice si la revisión ocurrió,
    *  que es lo que tiene que quedar en el registro. */
   revisada?: boolean;
+  /** Ya pasada a Producción, en un pedido que sigue vivo SOLO porque le queda
+   *  alguna OF detenida. No es trabajo: está en el Historial, y en el panel
+   *  queda la detenida. Lo deduce `aplicarOverlay`, no se guarda. */
+  pasada?: boolean;
 
   /** Dada por terminada en RPS desde el tablero, antes de pasar el pedido
    *  entero. NO es un estado nuevo: la OF sigue en `aprobada`; es una marca al

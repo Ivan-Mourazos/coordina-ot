@@ -134,6 +134,9 @@ export function aplicarOverlay(tablero: Tablero, overlay: Overlay): Tablero {
             o.observacion && o.observacion.trim() !== of.notasRps ? o.observacion : undefined,
           revisada: o.revisada ?? false,
           cerradaRps: o.cerradaRps ?? undefined,
+          // Se deduce abajo en cada fusión: /api/estado fusiona dos veces, y
+          // la marca de la primera no puede sobrevivir a un cambio posterior.
+          pasada: undefined,
           devolucion: overlay.devoluciones?.get(of.id),
         };
         // EL RESTO DE «PLANTEAR EN TALLER». Un toldo de fachada trae dos
@@ -168,6 +171,19 @@ export function aplicarOverlay(tablero: Tablero, overlay: Overlay): Tablero {
       // [pedido]/devolver): sobre todo si Producción lo detuvo después.
       const recuperado = reabiertoPor.length > 0 && overlay.recuperados?.has(p.id) === true;
 
+      // El pedido sigue vivo solo por lo que Producción tiene detenido: lo ya
+      // pasado no vuelve a la columna de su autor como «Listo para pasar»
+      // (AR.26.06168, 30/12/2026). Al liberar la detenida, vuelve a contar.
+      const soloDetenidas =
+        !recuperado && reabiertoPor.length > 0 &&
+        ofs.every((of) => !reabiertoPor.includes(of.id) || of.detenida === true);
+      const ofsFinales = soloDetenidas
+        ? ofs.map((of) =>
+            of.estado === "aprobada" && !of.ajenaOT && !reabiertoPor.includes(of.id) && overlay.ofs.has(of.id)
+              ? { ...of, pasada: true }
+              : of)
+        : ofs;
+
       // OF que llegaron DESPUÉS de que alguien cogiera el pedido: no estaban
       // en su pantalla al asignarlo. Solo en los vivos (los pasados ya tienen
       // `reabiertoPor`) y solo si el pedido sigue teniendo autor: si no, es
@@ -187,7 +203,7 @@ export function aplicarOverlay(tablero: Tablero, overlay: Overlay): Tablero {
         ...(reabiertoPor.length > 0 ? { reabiertoPor } : {}),
         ...(recuperado ? { recuperado } : {}),
         ...(ofsLlegadas.length > 0 ? { ofsLlegadas } : {}),
-        ofs,
+        ofs: ofsFinales,
       };
     }),
   };

@@ -132,7 +132,7 @@ export function faseDeOF(of: OF): Fase {
 /** Las OF que cuentan para hablar del PEDIDO: lo que Oficina Técnica tiene que
  *  plantear, y nada más.
  *
- *  Quedan fuera tres cosas que no son trabajo pendiente nuestro y que, contadas,
+ *  Quedan fuera las ya PASADAS (ver `OF.pasada`) y tres cosas que no son trabajo pendiente nuestro y que, contadas,
  *  dejaban el pedido colgado para siempre:
  *
  *  · Las ANULADAS: OT ya dijo que no las hace.
@@ -146,7 +146,7 @@ export function faseDeOF(of: OF): Fase {
  *  eso es lo que dicen `faseDePedido` ("listo para pasar") y
  *  `pedidoListoParaPasar` (sí). */
 export function ofsQueCuentan(p: ConOFs): OF[] {
-  return p.ofs.filter((o) => o.estado !== "anulada" && !ofDeTaller(o) && !o.detenida);
+  return p.ofs.filter((o) => o.estado !== "anulada" && !ofDeTaller(o) && !o.detenida && !o.pasada);
 }
 
 /** OF nuestra que Producción tiene parada: es trabajo de OT (no de taller, no
@@ -214,7 +214,7 @@ function faseDeVarias(ofs: readonly OF[]): Fase {
 export function faseDeColumna(p: ConOFs): Fase {
   const fase = faseDePedido(p);
   if (fase !== "parado") return fase;
-  return faseDeVarias(p.ofs.filter((o) => o.estado !== "anulada" && !ofDeTaller(o)));
+  return faseDeVarias(p.ofs.filter((o) => o.estado !== "anulada" && !ofDeTaller(o) && !o.pasada));
 }
 
 /** Permiso para el paso explícito, compartido por la pantalla y el servidor. */

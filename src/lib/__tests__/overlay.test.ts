@@ -3,6 +3,8 @@ import { aplicarOverlay, type Overlay } from "../server/overlay";
 import type { Tablero } from "../data";
 import type { OF, Pedido } from "../types";
 import { estadoActualHistorial } from "../historial";
+import { faseDeColumna, faseDePedido, puedePasarAProduccion } from "../fases-tablero";
+import { aplicarFiltros, FILTROS_INICIALES } from "../filtros";
 
 function of(id: string, extra: Partial<OF> = {}): OF {
   return {
@@ -273,4 +275,49 @@ it("la nota de RPS guardada por error en el overlay no se pinta como «Qué corr
   expect(a.observacion).toBeUndefined();
   expect(a.notasRps).toBe(nota);
   expect(b.observacion).toBe("[1] Falta la cota del ollao");
+});
+
+// AR.26.06168 (30/12/2026): un cambio de tela aprobado y pasado, y un toldo
+// nuevo que Producción tiene detenido. El pedido sigue vivo por el detenido,
+// pero lo pasado seguía en la columna de su autor como «Listo para pasar».
+describe("pedido pasado con una OF detenida", () => {
+  const paso = { at: "2026-12-30T12:00:00.000Z", ofIds: ["TELA", "TOLDO"] };
+  const aprobada = { ofId: "TELA", autorId: "ivan", revisorId: "alberto", estado: "aprobada" as const, observacion: null, actualizadoAt: "2026-12-30T11:50:00.000Z" };
+  const fusionar = (detenida: boolean, extra: Partial<Overlay> = {}) =>
+    aplicarOverlay(
+      { operarios: [], pedidos: [pedido("P1", [of("TELA"), of("TOLDO", { detenida })])] },
+      { ofs: new Map([["TELA", aprobada]]), pedidosCompletados: new Set(["P1"]), pasos: new Map([["P1", paso]]), ...extra },
+    ).pedidos[0];
+
+  it("lo pasado se marca y deja de contar: queda parado, sin poder pasarse otra vez", () => {
+    const p = fusionar(true);
+    expect(p.situacion).toBe("procesado");
+    expect(p.ofs.map((o) => o.pasada === true)).toEqual([true, false]);
+    expect(faseDePedido(p)).toBe("parado");
+    expect(faseDeColumna(p)).toBe("sinEmpezar");
+    expect(puedePasarAProduccion(p, "ivan")).toBe(false);
+  });
+
+  it("en la Lista lo pasado no es trabajo; la detenida sale en su categoría", () => {
+    const p = fusionar(true);
+    expect(aplicarFiltros([p], FILTROS_INICIALES, "2026-12-30")).toEqual([]);
+    const detenidas = aplicarFiltros([p], { ...FILTROS_INICIALES, categoria: "detenidas" }, "2026-12-30");
+    expect(detenidas[0].ofs.map((o) => o.id)).toEqual(["TOLDO"]);
+  });
+
+  it("al liberarla, el pedido vuelve a contar entero", () => {
+    const p = fusionar(false);
+    expect(p.ofs.some((o) => o.pasada)).toBe(false);
+    expect(faseDePedido(p)).toBe("sinEmpezar");
+  });
+
+  it("lo tocado después del pase sigue siendo trabajo", () => {
+    const tocada = { ...aprobada, actualizadoAt: "2026-12-30T13:00:00.000Z" };
+    expect(fusionar(true, { ofs: new Map([["TELA", tocada]]) }).ofs[0].pasada).toBeUndefined();
+  });
+
+  it("sin pasar, o recuperado del Historial, no se marca nada", () => {
+    expect(fusionar(true, { pedidosCompletados: new Set() }).ofs[0].pasada).toBeUndefined();
+    expect(fusionar(true, { recuperados: new Set(["P1"]) }).ofs[0].pasada).toBeUndefined();
+  });
 });

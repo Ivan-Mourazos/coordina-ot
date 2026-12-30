@@ -1007,6 +1007,8 @@ export function Board({
         // trabajo por hacer, y se consulta en su cajón dentro de la ficha del
         // pedido (ver Drawer.tsx `grupoOculto`).
         if (of.cerradaRps) continue;
+        // Ya pasada: el pedido sigue aquí solo por otra OF detenida.
+        if (of.pasada) continue;
         const loc = of.autorId;
         const arr = porLoc.get(loc);
         if (arr) arr.push(of);

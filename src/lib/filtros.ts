@@ -151,6 +151,7 @@ export function ofEnCategoria(of: OF, interno: boolean, c: Categoria): boolean {
       return (
         !ofOcultaDeOT(of) &&
         of.detenida !== true &&
+        of.pasada !== true &&
         of.estado !== "anulada" &&
         !interno
       );
