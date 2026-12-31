@@ -75,6 +75,9 @@ rota todo el build. `pnpm install` solo corre si cambió `pnpm-lock.yaml`. Si el
 build falla, sigue la versión anterior. Para volver atrás:
 `echo .next-a > .next-activa && pm2 restart coordina-ot` (la otra carpeta).
 
+Sale una línea por paso con lo que tarda. La salida completa queda en
+`/tmp/desplegar-coordina-ot.log`, y si un paso falla se enseña en pantalla.
+
 No usar `pnpm build` a mano en el servidor: compila encima de la carpeta en uso.
 
 ## Notas para IT
