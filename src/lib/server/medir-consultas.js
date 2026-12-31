@@ -17,7 +17,8 @@
 //   q      huella del texto SQL (los literales y listas se igualan, así la
 //          misma consulta con otros valores tiene la misma huella)
 //   obj    primera tabla o vista que nombra (orientativo)
-//   ms     milisegundos hasta tener el resultado (incluye esperar conexión)
+//   ms     milisegundos hasta tener el resultado (incluye esperar conexión);
+//          en modo stream, hasta la última fila
 //   filas  filas devueltas o afectadas
 //   sim    consultas de esta web en marcha a la vez al empezar esta
 //   orig   fichero:línea que la lanzó (en el build de Next puede ser un chunk)
@@ -29,6 +30,7 @@
 
 import sql from "mssql";
 import { createHash } from "node:crypto";
+import { errorMonitor } from "node:events";
 import { appendFile, mkdir, readFile, readdir, unlink } from "node:fs/promises";
 import path from "node:path";
 
@@ -156,9 +158,9 @@ export function medirConsultas({ web, dir, diasGuardados = 30 }) {
     const original = proto[nombre];
     if (typeof original !== "function") return;
     proto[nombre] = function (comando, callback, ...resto) {
-      // Con callback o en modo stream no se mide: aquí no se usa, y así no se
-      // cambia su comportamiento.
-      if (typeof callback === "function" || this.stream) {
+      // Con callback no se mide: aquí no se usa, y así no se cambia su
+      // comportamiento.
+      if (typeof callback === "function") {
         return original.call(this, comando, callback, ...resto);
       }
       const crudo =
@@ -198,6 +200,34 @@ export function medirConsultas({ web, dir, diasGuardados = 30 }) {
           /* medir nunca debe romper una consulta */
         }
       };
+      // En modo stream el final lo dice `done`, que mssql emite siempre, también
+      // tras un error. El error se mira con errorMonitor, que no cuenta como
+      // manejador: quien no lo atienda sigue enterándose igual que sin medir.
+      if (this.stream) {
+        let filas = 0;
+        let fallo = null;
+        const alFila = () => void filas++;
+        const alFallo = (e) => void (fallo ??= e);
+        const alAcabar = () => {
+          soltar();
+          apuntar({ recordsets: [{ length: filas }] }, fallo);
+        };
+        const soltar = () => {
+          this.off("row", alFila);
+          this.off(errorMonitor, alFallo);
+          this.off("done", alAcabar);
+        };
+        this.on("row", alFila);
+        this.on(errorMonitor, alFallo);
+        this.on("done", alAcabar);
+        try {
+          return original.apply(this, arguments);
+        } catch (e) {
+          soltar();
+          apuntar(null, e);
+          throw e;
+        }
+      }
       let promesa;
       try {
         promesa = original.apply(this, arguments);
