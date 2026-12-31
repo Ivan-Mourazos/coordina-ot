@@ -67,3 +67,8 @@ snap-board.md
 
 # Informe de consultas a SQL Server para IT (pnpm consultas-sql)
 /informe-consultas-sql/
+
+# Volcado de un proceso que se cayó. Tailwind lee todo lo que git no ignora: uno
+# de 3,4 GB en el servidor alargaba cada despliegue unos dos minutos (31/12/2026).
+/core
+/core.*

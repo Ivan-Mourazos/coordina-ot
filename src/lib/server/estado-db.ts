@@ -1478,7 +1478,7 @@ export function leerAccionesRecorrido(
   conexion?: Database.Database,
 ) {
   const compartida = conexion ?? globalThis.__coordinaDb;
-  if (!compartida && !existsSync(DB_PATH)) return [];
+  if (!compartida && !existsSync(/*turbopackIgnore: true*/ DB_PATH)) return [];
   const db = compartida ?? new Database(DB_PATH, { readonly: true, fileMustExist: true });
   try {
     const filas = db.prepare(`
@@ -1558,7 +1558,7 @@ export function leerAccionesRecorrido(
  *  se planteó y se revisó de verdad. */
 export function leerFichajesRecorrido(tareas: readonly string[], conexion?: Database.Database) {
   const compartida = conexion ?? globalThis.__coordinaDb;
-  if (!tareas.length || (!compartida && !existsSync(DB_PATH))) return [];
+  if (!tareas.length || (!compartida && !existsSync(/*turbopackIgnore: true*/ DB_PATH))) return [];
   const db = compartida ?? new Database(DB_PATH, { readonly: true, fileMustExist: true });
   try {
     return db.prepare(`
