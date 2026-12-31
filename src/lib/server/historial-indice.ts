@@ -1,6 +1,7 @@
 import sql, { type ConnectionPool, type Request } from "mssql";
 import { getPool } from "./db";
 import { ctesFinalizacionSecciones } from "./historial-finalizacion-sql";
+import { esDeNoche } from "../horario-laboral";
 import { guardarInstantanea, leerInstantanea, rutaInstantanea } from "./historial-instantanea";
 import { familiaDeTexto } from "./rps";
 import { COD_RPS_POR_OPERARIO } from "./operarios";
@@ -25,14 +26,16 @@ import { normalizaBusqueda, type BaseHistorial, type IndiceHistorial, type InfoP
 //    427 000 de golpe;
 //  · por pedido se guarda un texto y no listas de textos, y los nombres de
 //    cliente y de familia, que se repiten miles de veces, se comparten;
-//  · se refresca cada 30 min y no cada 10.
+//  · se refresca cada 30 min y no cada 10, y de noche (22:00 a 6:00) solo si
+//    alguien la pide: eran 16 pasadas diarias por RPS para nadie.
 
 const VIDA_MS = 30 * 60_000;
 
 // Hasta cuándo vale la lista guardada en disco al arrancar. Con el servidor en
-// marcha nunca tiene más de media hora; más de esto significa que estuvo
-// parado, y servirla diría lo de entonces como si fuera de ahora.
-const INSTANTANEA_MAX_MS = 6 * 3_600_000;
+// marcha tiene media hora como mucho, u ocho y media al acabar la noche; más de
+// esto significa que estuvo parado, y servirla diría lo de entonces como si
+// fuera de ahora.
+const INSTANTANEA_MAX_MS = 9 * 3_600_000;
 
 // Tope propio para las consultas que llenan la lista. Van por detrás, sin nadie
 // esperando, y cada una lee RPS entero: el 27/10/2026 tardaban 27-49 s y la
@@ -374,7 +377,9 @@ declare global {
 
 /** Al arrancar el servidor: la lista guardada en disco si la hay, o la primera
  *  construcción ya; y un refresco periódico para que esté caliente aunque nadie
- *  mire el Historial.
+ *  mire el Historial. De noche ese refresco no se hace: quien entre a esas horas
+ *  ve la última y la rehace por detrás (`asegurarIndice`), y a las 6:00 vuelve
+ *  solo, en la primera vuelta del reloj.
  *
  *  Con la guardada, el reinicio no se nota: la lista está en un par de segundos
  *  en vez de en minutos. Y si aún no ha caducado (lo normal al actualizar la
@@ -384,6 +389,7 @@ declare global {
 export function precalentarHistorial(): void {
   if (globalThis.__coordinaHistorialPrecalentado) return;
   const refresca = () => {
+    if (esDeNoche(Date.now())) return;
     refrescar().catch((e) => console.warn("[historial] refresco de la lista falló:", (e as Error).message));
   };
   const cadaMediaHora = () => {

@@ -52,6 +52,13 @@ function desfase(ms: number): number {
   return Math.round((comoUtc - Math.floor(ms / 60000) * 60000) / 60000);
 }
 
+/** ¿Es de noche en la oficina (de 22:00 a 6:00 de Madrid)? A esas horas no hay
+ *  nadie y lo que se rehace solo, por si acaso, puede esperar. */
+export function esDeNoche(ms: number): boolean {
+  const hora = Number(fmtHora.formatToParts(ms).find((x) => x.type === "hour")?.value);
+  return hora >= 22 || hora < 6;
+}
+
 /** El instante de un día a una hora en punto de Madrid. El cambio de hora es de
  *  madrugada, así que dentro del turno el desfase del día no varía. */
 function aLas(dia: string, hora: number): number {

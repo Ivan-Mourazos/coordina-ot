@@ -113,6 +113,37 @@ describe("la lista del Historial al arrancar el servidor", () => {
     expect(indiceSiListo()?.at).toBe(at);
   });
 
+  describe("de noche", () => {
+    // 23:30 y 10:00 de Madrid en invierno. Solo se finge la hora, no los relojes.
+    const NOCHE = Date.parse("2026-12-15T22:30:00Z");
+    const MANANA = Date.parse("2026-12-15T09:00:00Z");
+    const arrancarCon = async (ahora: number) => {
+      vi.useFakeTimers({ toFake: ["Date"], now: ahora });
+      getPool.mockRejectedValue(new Error("RPS no contesta"));
+      await guardarInstantanea(lista(ahora - 45 * MIN), rutaInstantanea());
+      precalentarHistorial();
+      await vi.waitFor(() => expect(indiceSiListo()).not.toBeNull());
+      await new Promise((seguir) => setTimeout(seguir, 50));
+    };
+    afterEach(() => { vi.useRealTimers(); });
+
+    it("la lista caducada no se rehace sola", async () => {
+      await arrancarCon(NOCHE);
+      expect(getPool).not.toHaveBeenCalled();
+    });
+
+    it("si alguien la pide, ve la última y se rehace por detrás", async () => {
+      await arrancarCon(NOCHE);
+      expect((await asegurarIndice(5_000))?.at).toBe(NOCHE - 45 * MIN);
+      await vi.waitFor(() => expect(getPool).toHaveBeenCalled());
+    });
+
+    it("de día sí se rehace sola", async () => {
+      await arrancarCon(MANANA);
+      expect(getPool).toHaveBeenCalled();
+    });
+  });
+
   it("sin ninguna guardada se construye contra RPS, como siempre", async () => {
     getPool.mockRejectedValue(new Error("RPS no contesta"));
 

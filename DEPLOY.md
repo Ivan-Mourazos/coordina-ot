@@ -78,6 +78,10 @@ build falla, sigue la versión anterior. Para volver atrás:
 Sale una línea por paso con lo que tarda. La salida completa queda en
 `/tmp/desplegar-coordina-ot.log`, y si un paso falla se enseña en pantalla.
 
+La carpeta `.next` ya no sirve la web, pero en `.next/cache/*-thumbs` siguen las
+miniaturas de partes, documentos y planteamientos: si se borran, se rehacen al
+pedirlas y esas pantallas van lentas al principio.
+
 No usar `pnpm build` a mano en el servidor: compila encima de la carpeta en uso.
 
 ## Notas para IT

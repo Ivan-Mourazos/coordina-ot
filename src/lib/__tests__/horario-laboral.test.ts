@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { esLaborable, minutosLaborables } from "../horario-laboral";
+import { esDeNoche, esLaborable, minutosLaborables } from "../horario-laboral";
 
 // Noviembre 2026 es horario de invierno: Madrid = UTC+1. 7:00 Madrid = 06:00Z.
 describe("minutosLaborables", () => {
@@ -52,5 +52,22 @@ describe("minutosLaborables", () => {
 
   it("un rango al revés da NaN, como la resta", () => {
     expect(minutosLaborables("2026-11-23T09:00:00Z", "2026-11-23T08:00:00Z")).toBeNaN();
+  });
+});
+
+describe("esDeNoche", () => {
+  it.each([
+    // Invierno, UTC+1.
+    ["2026-12-15T20:59:00Z", false], // 21:59
+    ["2026-12-15T21:00:00Z", true], //  22:00
+    ["2026-12-15T23:30:00Z", true], //  0:30
+    ["2026-12-15T04:59:00Z", true], //  5:59
+    ["2026-12-15T05:00:00Z", false], // 6:00
+    // Verano, UTC+2.
+    ["2026-07-15T19:59:00Z", false], // 21:59
+    ["2026-07-15T20:00:00Z", true], //  22:00
+    ["2026-07-15T04:00:00Z", false], // 6:00
+  ])("%s → %s", (cuando, noche) => {
+    expect(esDeNoche(Date.parse(cuando))).toBe(noche);
   });
 });
