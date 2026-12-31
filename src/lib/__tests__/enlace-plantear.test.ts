@@ -101,6 +101,33 @@ describe("botonPlantear", () => {
     expect(botonPlantear("AR.26.04351", [of("TOLDO", "devuelta", null)], "luis")?.modo).toBe("corregir");
   });
 
+  // ── AR.26.06168 (30/12/2026): una OF a revisar y otra detenida ──
+  it("la detenida no cuenta: mandado a revisar es Revisar, y aprobado, Abrir", () => {
+    const detenida = { ...of("TOLDO", "pendiente"), detenida: true };
+    for (const quien of [undefined, "ana", "luis", "pepe"]) {
+      const enRevision = { ...of("TOLDO", "por_revisar", "ana"), revisorId: "luis" };
+      expect(botonPlantear("AR.26.04351", [enRevision, detenida], quien)).toEqual({ modo: "revisar", url: REVISAR });
+    }
+    expect(botonPlantear("AR.26.04351", [of("TOLDO", "aprobada", "ana"), detenida], "ana")?.modo).toBe("abrir");
+    // Todo detenido: lo que decía antes de pararlo.
+    expect(botonPlantear("AR.26.04351", [detenida], "ana")?.modo).toBe("plantear");
+  });
+
+  it("al revisor le sale Revisar aunque entre otra OF sin plantear; al autor, Plantear", () => {
+    const enRevision = { ...of("TOLDO", "por_revisar", "ana"), revisorId: "luis" };
+    const nueva = of("TOLDO", "pendiente");
+    expect(botonPlantear("AR.26.04351", [enRevision, nueva], "luis")).toEqual({ modo: "revisar", url: REVISAR });
+    expect(botonPlantear("AR.26.04351", [enRevision, nueva], "ana")).toEqual({ modo: "plantear", url: PEDIDO });
+    // También si la otra se le devolvió a su autor.
+    expect(botonPlantear("AR.26.04351", [enRevision, of("TOLDO", "devuelta", "ana")], "luis")?.modo).toBe("revisar");
+  });
+
+  it("el revisor con trabajo propio en el pedido va primero a lo suyo", () => {
+    const enRevision = { ...of("TOLDO", "por_revisar", "ana"), revisorId: "luis" };
+    expect(botonPlantear("AR.26.04351", [enRevision, of("TOLDO", "en_curso", "luis")], "luis")?.modo).toBe("plantear");
+    expect(botonPlantear("AR.26.04351", [enRevision, of("TOLDO", "devuelta", "luis")], "luis")?.modo).toBe("corregir");
+  });
+
   it("sin toldo ni remolque, nada", () => {
     expect(botonPlantear("AR.26.04351", [of("LONA", "por_revisar")])).toBeNull();
   });

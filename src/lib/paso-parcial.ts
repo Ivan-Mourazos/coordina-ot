@@ -11,9 +11,18 @@ import { accionesDisponibles } from "./acciones";
 import { ofDeTaller, ofsQueCuentan } from "./fases-tablero";
 import type { OF, Pedido } from "./types";
 
+/** Las OF que van en el pase del pedido entero: sin anuladas, sin las de
+ *  taller y sin las DETENIDAS, que no se pasan. Una sola regla para lo que se
+ *  da por terminado, lo que cuenta el diálogo y lo que lista el correo: este
+ *  llevaba la suya y anunció como impresa una OF detenida, «Sin autor · Sin
+ *  revisión» (AR.26.06168, 30/12/2026). */
+export function ofsQuePasan(ofs: OF[]): OF[] {
+  return ofs.filter((of) => of.estado !== "anulada" && !of.ajenaOT && !of.detenida);
+}
+
 /** OF que aún pasan a Producción con el pedido entero. */
 export function codigosOFDelPase(ofs: OF[]): string[] {
-  return ofs.filter(of => of.estado !== "anulada" && !of.ajenaOT && !of.detenida && !of.cerradaRps).map(of => of.codigo);
+  return ofsQuePasan(ofs).filter((of) => !of.cerradaRps).map((of) => of.codigo);
 }
 
 export interface OFDelPase {

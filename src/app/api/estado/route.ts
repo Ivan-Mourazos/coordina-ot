@@ -14,7 +14,7 @@ import { lanzarPlanteamiento } from "@/lib/server/mandar-planteamiento";
 import { leerPersona } from "@/lib/server/personas-db";
 import type { DatosCorreo } from "@/lib/correo-planteamiento";
 import { esCodigoPedido } from "@/lib/types";
-import { codigosOFDelPase } from "@/lib/paso-parcial";
+import { codigosOFDelPase, ofsQuePasan } from "@/lib/paso-parcial";
 
 // ─── POST /api/estado ────────────────────────────────────────────────────────
 // Persiste una mutación del tablero (asignar, revisor, acción de estado,
@@ -223,9 +223,8 @@ export async function POST(req: Request) {
       cliente: pedido.cliente,
       autoresPedido: [...new Set(pedido.ofs.filter((of) => of.estado !== "anulada" && !of.ajenaOT)
         .flatMap((of) => of.autorId ? [of.autorId] : []))],
-      // Una línea por OF de Oficina Técnica: sin anuladas ni las de taller.
-      ofs: pedido.ofs
-        .filter((of) => of.estado !== "anulada" && !of.ajenaOT)
+      // Una línea por OF que se pasa: las detenidas no van.
+      ofs: ofsQuePasan(pedido.ofs)
         .map((of) => ({
           codigo: of.codigo,
           descripcion: of.descripcion,
@@ -237,7 +236,7 @@ export async function POST(req: Request) {
         })),
       pasadoPor: nombreDe(operarioId) ?? operarioId,
     };
-    ofIdsPedido = pedido.ofs.filter((of) => of.estado !== "anulada" && !of.ajenaOT && !of.detenida).map((of) => of.id);
+    ofIdsPedido = ofsQuePasan(pedido.ofs).map((of) => of.id);
     // Task 9, Step 4 (spec §2, "Al pasar el pedido no se reenvía el cierre"):
     // una OF cerrada de verdad en RPS ("activo") no manda su 3 otra vez —ya
     // está escrito, y desde entonces no se puede fichar en ella—. Una cerrada

@@ -258,8 +258,15 @@ const YA_EN_REVISION: ReadonlySet<string> = new Set([...EN_REVISION, "aprobada"]
  *  3. Revisar: alguna por revisar o en revisión.
  *  4. Abrir: todas aprobadas; ya solo queda consultarlo.
  *
+ *  Al REVISOR de una OF que espera revisión le sale Revisar aunque el pedido
+ *  tenga otras sin plantear o devueltas a otro: plantearlas no es cosa suya.
+ *  Salvo que también tenga alguna propia, que va primero.
+ *
  *  Solo cuentan las OF que aquella web plantea (toldo, remolque y puertas de
- *  lona, ver `ofPlanteable`), y nunca las anuladas, que no se hacen.
+ *  lona, ver `ofPlanteable`), y nunca las anuladas, que no se hacen. Las
+ *  DETENIDAS por Producción tampoco cuentan si queda otra: no se pueden
+ *  plantear, y con una detenida al lado el pedido mandado a revisar seguía
+ *  diciendo «Plantear» (AR.26.06168, 30/12/2026).
  *
  *  «Corregir» es cosa del autor: si se sabe quién mira (`miId`) y quién es el
  *  autor de las OF devueltas, a los demás les sale «Abrir», con la misma
@@ -288,24 +295,29 @@ export function botonPlantear(
     familia: string;
     estado: string;
     autorId?: string | null;
+    revisorId?: string | null;
+    detenida?: boolean;
     descripcion?: string;
     codigoArticulo?: string;
   }[],
   miId?: string | null,
   cliente?: string,
 ): { modo: ModoPlantear; url: string } | null {
-  const suyas = ofs.filter((o) => ofPlanteable(o, cliente) && o.estado !== "anulada");
-  if (suyas.length === 0) return null;
+  const todas = ofs.filter((o) => ofPlanteable(o, cliente) && o.estado !== "anulada");
+  if (todas.length === 0) return null;
+  const enMarcha = todas.filter((o) => !o.detenida);
+  const suyas = enMarcha.length > 0 ? enMarcha : todas;
   const url = urlPlanteamientos(codigo);
   if (!url) return null;
   const urlRevisar = url.replace("?pedido=", "?revisar=");
 
   const devueltas = suyas.filter((o) => o.estado === "devuelta");
-  if (devueltas.length > 0) {
-    // Basta con que UNA devuelta sea de quien mira, o no se sepa de quién es.
-    const esSuya = devueltas.some((o) => !miId || !o.autorId || o.autorId === miId);
-    return { modo: esSuya ? "corregir" : "abrir", url: urlRevisar };
-  }
+  // Basta con que UNA devuelta sea de quien mira, o no se sepa de quién es.
+  if (devueltas.some((o) => !miId || !o.autorId || o.autorId === miId)) return { modo: "corregir", url: urlRevisar };
+  const leTocaRevisar = !!miId && suyas.some((o) => EN_REVISION.has(o.estado) && o.revisorId === miId);
+  const leQuedaPlantear = suyas.some((o) => !YA_EN_REVISION.has(o.estado) && o.autorId === miId);
+  if (leTocaRevisar && !leQuedaPlantear) return { modo: "revisar", url: urlRevisar };
+  if (devueltas.length > 0) return { modo: "abrir", url: urlRevisar };
   if (suyas.some((o) => !YA_EN_REVISION.has(o.estado))) return { modo: "plantear", url };
   if (suyas.some((o) => EN_REVISION.has(o.estado))) return { modo: "revisar", url: urlRevisar };
   return { modo: "abrir", url: urlRevisar };

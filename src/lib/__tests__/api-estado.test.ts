@@ -589,6 +589,22 @@ test("al pasar un pedido de OT se prepara el correo con los datos del pedido", a
   expect(typeof datos.pasadoPor).toBe("string");
 });
 
+test("el correo no lista la OF detenida: no se ha pasado (AR.26.06168)", async () => {
+  const id = "P-correo-detenida";
+  const base = { ...PEDIDOS[0].ofs[0], autorId: "ivan", estado: "aprobada", ajenaOT: false, detenida: false };
+  tableroMock.mockResolvedValue({ operarios: [], pedidos: [{ ...PEDIDOS[0], id, codigo: CODIGO_IMPRESION, ofs: [
+    { ...base, id: "det-1", codigo: "0235129" },
+    { ...base, id: "det-2", codigo: "0235130", autorId: null, estado: "pendiente", detenida: true },
+  ] }] });
+  const res = await route.POST(new Request("http://x/api/estado", { method: "POST", body: JSON.stringify({
+    operarioId: "ivan", seccion: "ot", motivo: "completar", completarPedidoId: id,
+  }) }));
+  expect(res.status).toBe(200);
+  expect(prepararCorreoMock.mock.calls[0][0].ofs.map((o) => o.codigo)).toEqual(["0235129"]);
+  // Lo mismo que se da por terminado en RPS.
+  expect(finalizarMock).toHaveBeenCalledExactlyOnceWith(["det-1"], "ivan");
+});
+
 test("con «Mandar por correo» desmarcado no se manda, pero sí se imprime", async () => {
   expect((await pasarParaImprimir("P-correo-2", { mandarCorreo: false })).status).toBe(200);
   expect(prepararCorreoMock).not.toHaveBeenCalled();

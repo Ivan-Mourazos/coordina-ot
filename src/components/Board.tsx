@@ -86,7 +86,7 @@ import { accionAlFichar } from "@/lib/accion-pedido";
 import { crearColaGuardados, type ColaGuardados } from "@/lib/cola-guardados";
 import { prepararPaseRevision, solicitarPaseRevision } from "@/lib/pase-revision";
 import { faseEnUnaPalabra, ofOcultaDeOT, ofsLlegadasSinDueno, pedidoListoParaPasar, puedePasarAProduccion } from "@/lib/fases-tablero";
-import { aprobacionesDelPase, codigosOFDelPase, decidirPaseParcial, ofsDelPaseParcial, puedeDarPorTerminadas, textoRevision } from "@/lib/paso-parcial";
+import { aprobacionesDelPase, codigosOFDelPase, decidirPaseParcial, ofsDelPaseParcial, ofsQuePasan, puedeDarPorTerminadas, textoRevision } from "@/lib/paso-parcial";
 import { avisosTrasCerrarEnRps } from "@/lib/cerrar-of-avisos";
 import { marcarComoImpreso, ofsParaImpreso } from "@/lib/impreso";
 import { CambiarCorreo, CambiarImpresion } from "./CambiarPlanteamiento";
@@ -2908,12 +2908,10 @@ export function Board({
   const ofsLonaSinComprobar = decisionPase.tipo === "todo" ? sinComprobar : listaPase
     .filter(({ of }) => idsPaseParcial?.has(of.id) && sinComprobar?.includes(of.codigo))
     .map(({ of }) => of.codigo);
-  const ofsAPasar = pedidoAPasar?.ofs.filter((o) => o.estado !== "anulada").length ?? 0;
-  // Las mismas OF que pone el servidor en el correo (api/estado): sin anuladas
-  // ni las de taller.
+  const ofsAPasar = ofsQuePasan(pedidoAPasar?.ofs ?? []).length;
+  // Las mismas OF que pone el servidor en el correo (api/estado).
   const ofsDelCorreo = useMemo(
-    () => (pedidoAPasar?.ofs ?? [])
-      .filter((o) => o.estado !== "anulada" && !o.ajenaOT)
+    () => ofsQuePasan(pedidoAPasar?.ofs ?? [])
       .map((o) => ({ codigo: o.codigo, descripcion: o.descripcion })),
     [pedidoAPasar],
   );
@@ -3721,7 +3719,9 @@ export function Board({
                 ? `Se dan por terminadas en RPS ${decisionPase.ofIds.length === 1 ? "la OF marcada" : `las ${decisionPase.ofIds.length} OF marcadas`}. Las demás se quedan en tu tablero para pasarlas más tarde.`
                 : decisionPase.tipo === "nada"
                   ? "Marca al menos una OF para pasar."
-                  : `Se dan por terminadas ${ofsAPasar === 1 ? "su OF" : `sus ${ofsAPasar} OF`} y el pedido pasa al Historial.`}
+                  : ofsAPasar === 0
+                    ? "El pedido pasa al Historial."
+                    : `${ofsAPasar === 1 ? "Se da por terminada su OF" : `Se dan por terminadas sus ${ofsAPasar} OF`} y el pedido pasa al Historial.`}
             </p>
             {sinRevisarDelPase > 0 && (
               <p className="mt-1 text-sm font-semibold text-amber-800 dark:text-amber-300">
