@@ -1,8 +1,15 @@
 [
   {
     "id": "2026-12-31",
-    "hasta": "d9995fd",
+    "hasta": "8124697",
     "cambios": [
+      {
+        "tipo": "arreglado",
+        "titulo": "El correo de un pedido pasado ya no incluye las OF detenidas",
+        "apartado": "ot",
+        "detalle": "Y si te mandan a revisar un pedido con otra OF sin plantear, el botón ya dice «Revisar».",
+        "tanda": 2
+      },
       {
         "tipo": "mejor",
         "titulo": "Abrir un pedido ya no se queda esperando mientras se actualizan las listas",
