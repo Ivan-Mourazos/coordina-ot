@@ -16,6 +16,10 @@ import { crearTurnos } from "../turnos";
 // con la misma clave que su entrada en lib/vista-belen-listas.ts.
 
 
+/** Las conexiones se reutilizan: las tablas temporales se borran al empezar y al acabar. */
+const borrarTemporales = (...tablas: string[]) =>
+  tablas.map((t) => `IF OBJECT_ID('tempdb..#${t}') IS NOT NULL DROP TABLE #${t};`).join("\n    ");
+
 // ─── Tareas pendientes (hoja «comprobaciones_planificador») ──────────────────
 // «Bultos subidos, tareas pendientes»: OF con todas sus unidades subidas y
 // alguna tarea todavía sin acabar, sea una o sean varias (Belén, 10/11/2026:
@@ -24,9 +28,6 @@ import { crearTurnos } from "../turnos";
 // sola consulta, como en su Excel, SQL Server cruzaba antes todas las tareas:
 // 3,5-6 s contra 0,9-1,3 s, mismas filas (medido el 31/12/2026; en
 // diciembre, con la carga de cada día, la vieja llevaba 16 s de mediana).
-const BORRAR_TEMPORALES_BULTOS = ["abiertas", "subidas", "completas"]
-  .map((t) => `IF OBJECT_ID('tempdb..#${t}') IS NOT NULL DROP TABLE #${t};`)
-  .join("\n    ");
 async function tareasPendientes(pool: sql.ConnectionPool): Promise<FilaLista[]> {
   const r = await pool.request().query<{
     idTarea: string;
@@ -41,7 +42,7 @@ async function tareasPendientes(pool: sql.ConnectionPool): Promise<FilaLista[]> 
     fSol: Date | null;
   }>(`
     SET NOCOUNT ON;
-    ${BORRAR_TEMPORALES_BULTOS}
+    ${borrarTemporales("abiertas", "subidas", "completas")}
     SELECT mo.IDManufacturingOrder, mo.Quantity
     INTO #abiertas
     FROM dbo.CPRManufacturingOrder mo
@@ -73,7 +74,7 @@ async function tareasPendientes(pool: sql.ConnectionPool): Promise<FilaLista[]> 
     LEFT JOIN dbo.FACCustomer cli ON ped.IDCustomer = cli.IDCustomer
     WHERE task.PercentProgress < 100 AND ped.CodOrder LIKE 'AR.%'
     ORDER BY mo.Priority, lin.ReceptionDemandDate, mo.CodManufacturingOrder, task.CodMOTask;
-    ${BORRAR_TEMPORALES_BULTOS}
+    ${borrarTemporales("abiertas", "subidas", "completas")}
   `);
   // Una fila por tarea aunque tenga varias máquinas, y con el mismo criterio
   // de «acabada» que la ficha del pedido: lo que OLANET ya dio por finalizado
@@ -143,14 +144,32 @@ const pedidoDe = (soloPendientes = false, series: readonly string[] = ["AR"]) =>
       ORDER BY ped.CodOrder, lin.NumLine, lin.IDOrderLine
     ) pedido`;
 
-// Se suman las entradas antes de cruzarlas con operaciones: el Excel podía
-// multiplicar las unidades si una operación tenía repetida la misma máquina.
-const SUBIDAS = `
-    subidas AS (
-      SELECT IDManufacturingOrder, SUM(Quantity) AS cantidad
-      FROM dbo.CPRImputationEntryProduct
-      WHERE CodCompany = '001'
-      GROUP BY IDManufacturingOrder)`;
+// Las unidades subidas de cada OF, sumadas antes de cruzarlas con operaciones:
+// el Excel podía multiplicarlas si una operación tenía repetida la misma
+// máquina. Por pasos: primero las OF que pueden salir en la lista (#ofs) y
+// luego la suma, solo de esas (#subidas). Sumar las de toda la historia en la
+// misma consulta era lo que más tardaba. Medido el 31/12/2026, mismas filas:
+// finalizadas 1,3 → 0,2 s; desfase 1 → 0,2; comprometidas 1,7 → 0,1; sin
+// tiempos 5,3 → 0,5.
+const conSubidas = (ofs: string, consulta: string) => `
+    SET NOCOUNT ON;
+    ${borrarTemporales("ofs", "subidas")}
+    ${ofs}
+    SELECT e.IDManufacturingOrder, SUM(e.Quantity) AS cantidad
+    INTO #subidas
+    FROM dbo.CPRImputationEntryProduct e
+    WHERE e.CodCompany = '001' AND e.IDManufacturingOrder IN (SELECT IDManufacturingOrder FROM #ofs)
+    GROUP BY e.IDManufacturingOrder;
+    ${consulta};
+    ${borrarTemporales("ofs", "subidas")}`;
+
+/** Para conSubidas: las OF en esas situaciones. */
+const ofsEnSituacion = (condicion: string) => `SELECT mo.IDManufacturingOrder
+    INTO #ofs
+    FROM dbo.CPRManufacturingOrder mo
+    JOIN dbo.CPRManufacturingOrderSituation sit ON sit.IDManufacturingOrderSituation = mo.IDMOSituation
+      AND sit.CodCompany = mo.CodCompany
+    WHERE mo.CodCompany = '001' AND ${condicion};`;
 
 // «Tareas finalizadas, bultos pendientes» (su hoja «Tare finalizadas bultos
 // pendien», Belén 20/11/2026): la operación que sube el producto
@@ -161,25 +180,24 @@ const SUBIDAS = `
 // OLANET para dar la tarea por acabada (sí en la lista de arriba): de las 312
 // operaciones así por debajo del 100 %, ninguna estaba finalizada en OLANET, y
 // mirarlo costaba 3 s más.
-const SQL_FINALIZADAS_BULTOS = `
-    WITH ${SUBIDAS}
+const SQL_FINALIZADAS_BULTOS = conSubidas(ofsEnSituacion("sit.CodSituation < 6"), `
     SELECT task.IDMOTask AS idTarea, mo.CodManufacturingOrder AS [of], pedido.pedido, pedido.cliente,
            mo.Priority AS prioridad, task.CodMOTask AS tarea, CAST(task.Description AS varchar(300)) AS descripcion,
            maq.CodMachine AS maq, sit.Description AS situacion, pedido.fechaExigida AS fSol,
            mo.Quantity AS cantidadOF, ISNULL(subidas.cantidad, 0) AS cantidadSubida
-    FROM dbo.CPRMOTask task
-    JOIN dbo.CPRManufacturingOrder mo ON mo.IDManufacturingOrder = task.IDManufacturingOrder
+    FROM #ofs o
+    JOIN dbo.CPRManufacturingOrder mo ON mo.IDManufacturingOrder = o.IDManufacturingOrder
+    JOIN dbo.CPRMOTask task ON task.IDManufacturingOrder = mo.IDManufacturingOrder
     JOIN dbo.CPRManufacturingOrderSituation sit ON sit.IDManufacturingOrderSituation = mo.IDMOSituation
       AND sit.CodCompany = mo.CodCompany
     JOIN dbo.STKArticle art ON art.IDArticle = mo.IDArticle
-    LEFT JOIN subidas ON subidas.IDManufacturingOrder = mo.IDManufacturingOrder
+    LEFT JOIN #subidas subidas ON subidas.IDManufacturingOrder = mo.IDManufacturingOrder
     LEFT JOIN dbo.CPRMOResourceMachine res ON res.IDMOTask = task.IDMOTask
     LEFT JOIN dbo.CPRMachine maq ON maq.IDMachine = res.IDMachine
     ${pedidoDe()}
-    WHERE mo.CodCompany = '001' AND sit.CodSituation < 6
-      AND task.PercentProgress = 100 AND task.ProductEntry = 1 AND art.CodArticle <> 'diseño'
+    WHERE task.PercentProgress = 100 AND task.ProductEntry = 1 AND art.CodArticle <> 'diseño'
       AND ISNULL(subidas.cantidad, 0) < mo.Quantity
-    ORDER BY mo.Priority, pedido.fechaExigida, mo.CodManufacturingOrder, task.CodMOTask`;
+    ORDER BY mo.Priority, pedido.fechaExigida, mo.CodManufacturingOrder, task.CodMOTask`);
 
 async function finalizadasBultosPendientes(pool: sql.ConnectionPool): Promise<FilaLista[]> {
   const r = await pool.request().query<{
@@ -214,27 +232,30 @@ async function finalizadasBultosPendientes(pool: sql.ConnectionPool): Promise<Fi
 // RPS, 09/11/2026: 1 fila, 860 ms (primera ejecución: 1.923 ms).
 // El Excel AR devuelve 2 filas por sus tareas; aquí la OF sale una sola vez.
 // Belén, 10/11/2026: «que aparezcan también las delegaciones» = SA y BE.
-const SQL_DESFASE = `
-    WITH ${SUBIDAS}
+// Las desfasadas se apartan antes de buscar su pedido y sus tareas: junto con
+// lo demás, SQL Server lo hacía para todas las abiertas (4-6 s).
+const SQL_DESFASE = conSubidas(ofsEnSituacion("sit.CodSituation IN (1, 2, 3, 7)"), `${borrarTemporales("desfasadas")}
+    SELECT mo.IDManufacturingOrder, subidas.cantidad
+    INTO #desfasadas
+    FROM #subidas subidas
+    JOIN dbo.CPRManufacturingOrder mo ON mo.IDManufacturingOrder = subidas.IDManufacturingOrder
+    WHERE subidas.cantidad <> 0 AND subidas.cantidad <> mo.Quantity;
     SELECT mo.IDManufacturingOrder AS clave, mo.CodManufacturingOrder AS [of],
            pedido.pedido, pedido.cliente, CAST(art.Description AS varchar(max)) AS articulo,
            mo.Quantity AS cantidadOF, subidas.cantidad AS cantidadSubida,
            mo.Quantity - subidas.cantidad AS diferencia, pedido.formaEntrega,
            mo.ManualEndDate AS fechaFabricacion, pedido.fechaExigida
-    FROM dbo.CPRManufacturingOrder mo
-    JOIN dbo.CPRManufacturingOrderSituation sit ON sit.IDManufacturingOrderSituation = mo.IDMOSituation
-      AND sit.CodCompany = mo.CodCompany
-    JOIN subidas ON subidas.IDManufacturingOrder = mo.IDManufacturingOrder
+    FROM #desfasadas subidas
+    JOIN dbo.CPRManufacturingOrder mo ON mo.IDManufacturingOrder = subidas.IDManufacturingOrder
     JOIN dbo.STKArticle art ON art.IDArticle = mo.IDArticle
     ${pedidoDe(false, ["AR", "SA", "BE"])}
-    WHERE mo.CodCompany = '001' AND sit.CodSituation IN (1, 2, 3, 7)
-      AND subidas.cantidad <> 0 AND subidas.cantidad <> mo.Quantity
-      AND EXISTS (
+    WHERE EXISTS (
         SELECT 1 FROM dbo.CPRMOTask t
         WHERE t.CodCompany = '001' AND t.IDManufacturingOrder = mo.IDManufacturingOrder
           AND t.ProductEntry = 1
           AND NULLIF(LTRIM(RTRIM(CAST(t.Description AS varchar(max)))), '') IS NOT NULL)
-    ORDER BY pedido.fechaExigida, mo.CodManufacturingOrder`;
+    ORDER BY pedido.fechaExigida, mo.CodManufacturingOrder;
+    ${borrarTemporales("desfasadas")}`);
 
 // La fecha comprometida es TEXTO americano (mm/dd/aaaa) en una característica
 // de la OF. Si se apuntó varias veces, vale la ÚLTIMA (RowTimestamp), igual que
@@ -247,14 +268,17 @@ const SQL_DESFASE = `
 // Producción a cerrar una línea sin albarán (Delivered = 0 y
 // PendingDelivery = 0; así lo calcula TGM_ETL_BI32). Una OF finalizada no basta
 // para darla por hecha: manda la entrega.
-const SQL_FECHAS_COMPROMETIDAS = `
-    WITH ${SUBIDAS}
+const SQL_FECHAS_COMPROMETIDAS = conSubidas(`SELECT DISTINCT f.IDManufacturingOrder
+    INTO #ofs
+    FROM dbo.CPRMOFeature f
+    WHERE f.CodCompany = '001' AND f.IDFeatureLabel = '${FEATURE_COMPROMETIDA}';`, `
     SELECT mo.IDManufacturingOrder AS clave, mo.CodManufacturingOrder AS [of],
            pedido.pedido, pedido.cliente, mo.Priority AS prioridad,
            CAST(art.Description AS varchar(max)) AS articulo, pedido.formaEntrega,
            CAST(ultima.Value AS varchar(100)) AS textoComprometida,
            sit.Description AS situacion
-    FROM dbo.CPRManufacturingOrder mo
+    FROM #ofs o
+    JOIN dbo.CPRManufacturingOrder mo ON mo.IDManufacturingOrder = o.IDManufacturingOrder
     CROSS APPLY (
       SELECT TOP (1) f.Value FROM dbo.CPRMOFeature f
       WHERE f.CodCompany = '001' AND f.IDManufacturingOrder = mo.IDManufacturingOrder
@@ -265,8 +289,8 @@ const SQL_FECHAS_COMPROMETIDAS = `
       AND sit.CodCompany = mo.CodCompany
     ${pedidoDe(true)}
     JOIN dbo.STKArticle art ON art.IDArticle = mo.IDArticle
-    LEFT JOIN subidas ON subidas.IDManufacturingOrder = mo.IDManufacturingOrder
-    WHERE mo.CodCompany = '001' AND mo.Quantity > ISNULL(subidas.cantidad, 0)`;
+    LEFT JOIN #subidas subidas ON subidas.IDManufacturingOrder = mo.IDManufacturingOrder
+    WHERE mo.CodCompany = '001' AND mo.Quantity > ISNULL(subidas.cantidad, 0)`);
 
 /** La lista de fechas comprometidas: lee el texto con fechaDeTexto, descarta
  *  lo que no es una fecha y ordena de la más antigua a la más lejana. */
@@ -438,14 +462,14 @@ async function tareasConTiempo(
 // Medido el 03/12/2026: las parciales eran 2 OF; la consulta, 1,8 s.
 const OPERACION_SIN_TIEMPO = `ISNULL(t.ExecutionTime, 0) = 0 AND ISNULL(t.PercentProgress, 0) < 100
         AND EXISTS (SELECT 1 FROM dbo.CPRMOResourceMachine rm WHERE rm.IDMOTask = t.IDMOTask)`;
-const SQL_SIN_TIEMPOS = `
-    WITH ${SUBIDAS}
+const SQL_SIN_TIEMPOS = conSubidas(ofsEnSituacion("sit.CodSituation IN ('1', '2', '3', '4', '5')"), `
     SELECT mo.IDManufacturingOrder AS clave, mo.CodManufacturingOrder AS [of], pedido.pedido, pedido.cliente,
            mo.Priority AS prioridad, CAST(art.Description AS varchar(300)) AS articulo,
            ops.operaciones, faltan.sinTiempo, sit.Description AS situacion, pedido.fechaExigida AS fechaSolicitada,
            CASE WHEN ISNULL(subidas.cantidad, 0) >= mo.Quantity AND mo.Quantity > 0 THEN 1 ELSE 0 END AS bultosSubidos
-    FROM dbo.CPRManufacturingOrder mo
-    LEFT JOIN subidas ON subidas.IDManufacturingOrder = mo.IDManufacturingOrder
+    FROM #ofs o
+    JOIN dbo.CPRManufacturingOrder mo ON mo.IDManufacturingOrder = o.IDManufacturingOrder
+    LEFT JOIN #subidas subidas ON subidas.IDManufacturingOrder = mo.IDManufacturingOrder
     JOIN dbo.CPRManufacturingOrderSituation sit ON sit.IDManufacturingOrderSituation = mo.IDMOSituation
       AND sit.CodCompany = mo.CodCompany
     JOIN dbo.STKArticle art ON art.IDArticle = mo.IDArticle
@@ -462,12 +486,11 @@ const SQL_SIN_TIEMPOS = `
         ORDER BY t.CodMOTask
         FOR XML PATH(''), TYPE).value('.', 'varchar(max)'), 1, 2, '') AS sinTiempo
     ) faltan
-    WHERE mo.CodCompany = '001' AND sit.CodSituation IN ('1', '2', '3', '4', '5')
-      AND art.CodArticle <> 'diseño' AND ops.operaciones > 0
+    WHERE art.CodArticle <> 'diseño' AND ops.operaciones > 0
       AND (NOT EXISTS (SELECT 1 FROM dbo.CPRMOTask t
                        WHERE t.IDManufacturingOrder = mo.IDManufacturingOrder AND t.ExecutionTime > 0)
            OR faltan.sinTiempo IS NOT NULL)
-    ORDER BY mo.Priority, pedido.fechaExigida, mo.CodManufacturingOrder`;
+    ORDER BY mo.Priority, pedido.fechaExigida, mo.CodManufacturingOrder`);
 
 /** «OF sin tiempos» sin las ya rematadas: bultos subidos y ninguna tarea
  *  pendiente, ni en RPS (< 100 %) ni sin finalizar en OLANET. */
