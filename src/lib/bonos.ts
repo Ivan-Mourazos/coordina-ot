@@ -163,6 +163,11 @@ function filasDeTramo(
     const corte = Math.min(siguienteMedianoche(cursor), hasta);
     const a = partesLocales(cursor);
     const b = partesLocales(corte);
+    cursor = corte;
+    // Empieza y acaba en el mismo segundo: no lleva tiempo, y sí la misma
+    // clave (ver claveBonoRps) que el tramo que venga detrás en ese segundo.
+    // Con los dos en la cola, el bueno se tomaba por repetido y se perdía.
+    if (a.fecha === b.fecha && a.segundos === b.segundos) continue;
     filas.push({
       ...BONO_FIJO,
       of,
@@ -177,7 +182,6 @@ function filasDeTramo(
       horafin: b.fecha === a.fecha ? b.segundos : DIA_S,
       traspasado: TRASPASADO_PENDIENTE,
     });
-    cursor = corte;
   }
   return filas;
 }

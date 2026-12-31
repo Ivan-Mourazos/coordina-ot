@@ -61,6 +61,18 @@ function cerrar(f: Fichaje, ahora: string): Fichaje {
   };
 }
 
+/** La hora de la acción, siempre posterior al inicio del último tramo.
+ *
+ *  Dos clics en el mismo milisegundo (o el reloj del servidor yendo hacia
+ *  atrás) dejaban dos tramos con el mismo `inicio`, que es su clave en la BD:
+ *  se guardaba uno solo, la marca de la cola contaba dos y el tiempo de ese
+ *  tramo no llegaba nunca a OLANET. */
+function trasElUltimo(f: Fichaje, ahora: string): string {
+  const ultimo = f.intervalos.at(-1);
+  if (!ultimo || Date.parse(ahora) > Date.parse(ultimo.inicio)) return ahora;
+  return new Date(Date.parse(ultimo.inicio) + 1).toISOString();
+}
+
 /** Deja corriendo exactamente `ofIds` (deduplicadas). Lista vacía = pausar. */
 export function fichar(
   f: Fichaje,
@@ -80,15 +92,16 @@ export function fichar(
   ) {
     return f; // idempotente
   }
-  const cerrado = cerrar(f, ahora);
+  const cuando = trasElUltimo(f, ahora);
+  const cerrado = cerrar(f, cuando);
   if (ids.length === 0) return cerrado;
   return {
-    intervalos: [...cerrado.intervalos, { inicio: ahora, fin: null, ofIds: ids, rol, operarioId }],
+    intervalos: [...cerrado.intervalos, { inicio: cuando, fin: null, ofIds: ids, rol, operarioId }],
   };
 }
 
 export function pausar(f: Fichaje, ahora: string): Fichaje {
-  return cerrar(f, ahora);
+  return cerrar(f, trasElUltimo(f, ahora));
 }
 
 /** Desde cuándo lleva el reloj corriendo SIN PARAR, o null si no corre.
