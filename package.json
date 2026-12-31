@@ -11,6 +11,7 @@
     "dev": "node scripts/copiar-worker.mjs && next dev",
     "build": "node scripts/copiar-worker.mjs && next build",
     "start": "next start",
+    "typecheck": "node node_modules/typescript-nativo/bin/tsc --noEmit --incremental false",
     "lint": "eslint",
     "db:introspect": "node --env-file=.env.local scripts/introspect-rps.mjs",
     "test": "vitest run",
@@ -42,6 +43,7 @@
     "puppeteer-core": "^25.2.1",
     "tailwindcss": "^4",
     "typescript": "^5",
+    "typescript-nativo": "npm:typescript@7.1.2",
     "vitest": "^4.1.9"
   }
 }

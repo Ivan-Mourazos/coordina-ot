@@ -45,7 +45,14 @@ paso "build en $nueva (la web sigue sirviendo desde $activa)"
 # Los tipos que generó el build anterior no los usa la web, y si una ruta se
 # borró harían fallar la comprobación de TypeScript del build nuevo.
 rm -rf "$activa/types" "$nueva/types"
-NEXT_DIST_DIR=$nueva pnpm build
+NEXT_DIST_DIR=$nueva TIPOS_APARTE=1 pnpm build
+
+# Después del build, que genera los tipos de las rutas, y antes de cambiar de versión.
+paso "comprobación de tipos"
+if ! pnpm typecheck; then
+  mal "La comprobación de tipos ha fallado: sigue la versión de antes ($activa)."
+  exit 1
+fi
 
 paso "cambio a $nueva y reinicio"
 echo "$nueva" > .next-activa

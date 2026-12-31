@@ -28,6 +28,10 @@ const nextConfig: NextConfig = {
   env: { COORDINA_DIST_DIR: distDir },
   // Nativos de Node: fuera del bundle de Server Components (require normal).
   serverExternalPackages: ["better-sqlite3", "mssql"],
+  // El despliegue comprueba los tipos aparte con TypeScript 7 (`pnpm typecheck`),
+  // mucho más rápido. El 5.9 sigue en el proyecto porque el lint aún lo necesita.
+  // Un `pnpm build` a secas los comprueba como siempre.
+  typescript: { ignoreBuildErrors: process.env.TIPOS_APARTE === "1" },
 };
 
 export default nextConfig;
