@@ -4,7 +4,22 @@ import { recursosSql, SECCIONES, type SeccionId } from "../secciones";
  *  todas las tareas de la sección, o todas las tareas si no hay de esa sección.
  *  El filtro de búsqueda ya viene parametrizado por construirFiltros. */
 export function ctesFinalizacionHistorial(seccion: SeccionId, busqueda?: string): string {
-  const recursos = recursosSql(SECCIONES[seccion]);
+  return ctesFinalizacion([{ id: seccion, col: "seccion", cte: "Recursos", r: "r", finalizada: "finalizada" }], busqueda);
+}
+
+/** Lo mismo para VARIAS secciones en una sola pasada, para la lista en memoria:
+ *  una por sección repetía tres veces todo lo que no depende de ella (fases,
+ *  centros, albaranes). Cada sección sale en sus columnas: `tiene_ot`,
+ *  `pendiente_ot`, `finalizada_ot`… */
+export function ctesFinalizacionSecciones(secciones: readonly SeccionId[]): string {
+  return ctesFinalizacion(secciones.map((id) => ({ id, col: id, cte: `Recursos_${id}`, r: `r_${id}`, finalizada: `finalizada_${id}` })));
+}
+
+interface ColumnasSeccion { id: SeccionId; col: string; cte: string; r: string; finalizada: string }
+
+function ctesFinalizacion(secciones: readonly ColumnasSeccion[], busqueda?: string): string {
+  /** Un trozo por sección, con su separador. */
+  const cada = (f: (s: ColumnasSeccion) => string, sep = "\n        ") => secciones.map(f).join(sep);
   return `
     IF OBJECT_ID('tempdb..#CoordinaHistorialPedidos') IS NOT NULL DROP TABLE #CoordinaHistorialPedidos;
     IF OBJECT_ID('tempdb..#CoordinaHistorialOrdenes') IS NOT NULL DROP TABLE #CoordinaHistorialOrdenes;
@@ -25,10 +40,10 @@ export function ctesFinalizacionHistorial(seccion: SeccionId, busqueda?: string)
       FROM #CoordinaHistorialPedidos o JOIN dbo.FACOrderLineSL l ON l.IDOrder=o.IDOrder
       WHERE l.IDManufacturingOrder IS NOT NULL;
     CREATE UNIQUE CLUSTERED INDEX IX_CoordinaHistorialOrdenes ON #CoordinaHistorialOrdenes(IDManufacturingOrder);` : ""}
-    ;WITH Recursos AS (
+    ;WITH ${cada((s) => `${s.cte} AS (
       SELECT DISTINCT IDMOTask FROM dbo.CPRMOResourceMachine
-      WHERE CodMOResourceMachine IN (${recursos})
-    ), Centros AS (
+      WHERE CodMOResourceMachine IN (${recursosSql(SECCIONES[s.id])})
+    )`, ", ")}, Centros AS (
       -- Cualquier centro de trabajo, no solo los de esta sección: es la marca
       -- de que la tarea es trabajo de verdad y no una pseudo-tarea de RPS.
       -- "0 · Materiales" (187 en 2026, ninguna llega jamás al 100 %), notas
@@ -60,9 +75,9 @@ export function ctesFinalizacionHistorial(seccion: SeccionId, busqueda?: string)
       FROM dbo.tgm_estadosof_olanet WHERE idestadoof=3 GROUP BY orden, fase
     ), Tareas AS (
       SELECT mo.IDManufacturingOrder,
-        CASE WHEN r.IDMOTask IS NOT NULL
+        ${cada((s) => `CASE WHEN ${s.r}.IDMOTask IS NOT NULL
           AND COALESCE(t.Description,'') NOT LIKE 'PLANTEAR EN TALLER%'
-          THEN 1 ELSE 0 END AS de_seccion,
+          THEN 1 ELSE 0 END AS de_${s.col},`)}
         CASE WHEN c.IDMOTask IS NOT NULL THEN 1 ELSE 0 END AS tiene_centro,
         -- FINALIZAR manda (Iván, 15/09/2026): cerrada, la OF está rematada
         -- en fábrica aunque quede algo de antes abierto por olvido.
@@ -100,7 +115,7 @@ export function ctesFinalizacionHistorial(seccion: SeccionId, busqueda?: string)
       FROM dbo.CPRManufacturingOrder mo
       ${busqueda ? "JOIN #CoordinaHistorialOrdenes candidatas ON candidatas.IDManufacturingOrder=mo.IDManufacturingOrder" : ""}
       LEFT JOIN dbo.CPRMOTask t ON t.IDManufacturingOrder=mo.IDManufacturingOrder
-      LEFT JOIN Recursos r ON r.IDMOTask=t.IDMOTask
+      ${cada((s) => `LEFT JOIN ${s.cte} ${s.r} ON ${s.r}.IDMOTask=t.IDMOTask`, "\n      ")}
       LEFT JOIN Centros c ON c.IDMOTask=t.IDMOTask
       LEFT JOIN Finalizacion fz ON fz.IDMOTask=t.IDMOTask
       LEFT JOIN FinFase e ON e.orden=mo.CodManufacturingOrder AND e.fase=t.CodMOTask
@@ -110,8 +125,8 @@ export function ctesFinalizacionHistorial(seccion: SeccionId, busqueda?: string)
         ON sit.IDManufacturingOrderSituation=mo.IDMOSituation
       WHERE mo.CodCompany='001'
     ), ResumenOF AS (
-      SELECT IDManufacturingOrder, MAX(de_seccion) AS tiene_seccion,
-        MAX(CASE WHEN de_seccion=1 THEN 1-terminada ELSE 0 END) AS pendiente_seccion,
+      SELECT IDManufacturingOrder, ${cada((s) => `MAX(de_${s.col}) AS tiene_${s.col},
+        MAX(CASE WHEN de_${s.col}=1 THEN 1-terminada ELSE 0 END) AS pendiente_${s.col},`)}
         -- Solo cuenta para "pendiente" el trabajo que cuelga de un centro
         -- (ver Centros arriba). Dos motivos: (1) sin centro la fila no puede
         -- decir por dónde va el pedido, que es justo lo que esta pantalla
@@ -132,16 +147,16 @@ export function ctesFinalizacionHistorial(seccion: SeccionId, busqueda?: string)
         CASE WHEN MAX(CASE WHEN es_fin=1 AND terminada=1 THEN 1 ELSE 0 END)=1 THEN 0
              WHEN MAX(es_fin)=1 THEN 1
              ELSE MAX(CASE WHEN tiene_centro=1 THEN 1-terminada ELSE 0 END) END AS trabajo_abierto,
-        MAX(CASE WHEN de_seccion=1 THEN fin END) AS fin_seccion, MAX(fin) AS fin_total
+        ${cada((s) => `MAX(CASE WHEN de_${s.col}=1 THEN fin END) AS fin_${s.col},`, " ")} MAX(fin) AS fin_total
       FROM Tareas GROUP BY IDManufacturingOrder
     ), ResumenPedido AS (
       SELECT o.CodOrder AS pedido, MAX(o.OrderDate) AS fecha_pedido,
         COUNT(DISTINCT t.IDManufacturingOrder) AS n_of,
-        MAX(t.tiene_seccion) AS tiene_seccion,
-        MAX(t.pendiente_seccion) AS pendiente_seccion,
+        ${cada((s) => `MAX(t.tiene_${s.col}) AS tiene_${s.col},
+        MAX(t.pendiente_${s.col}) AS pendiente_${s.col},`)}
         MAX(t.pendiente_total) AS pendiente_total,
         MAX(t.trabajo_abierto) AS trabajo_abierto,
-        MAX(t.fin_seccion) AS fin_seccion, MAX(t.fin_total) AS fin_total,
+        ${cada((s) => `MAX(t.fin_${s.col}) AS fin_${s.col},`, " ")} MAX(t.fin_total) AS fin_total,
         -- RPS usa 1900-01-01 como "sin fecha" en ReceptionDemandDate: 86.061 de 427.221
         -- líneas llevan ese centinela, y un MIN sin filtrar se queda con él en cuanto
         -- una sola línea del pedido no tiene fecha (270 pedidos afectados hoy, p.ej.
@@ -168,9 +183,9 @@ export function ctesFinalizacionHistorial(seccion: SeccionId, busqueda?: string)
       ${busqueda ? "" : "WHERE o.CodCompany='001' AND NOT EXISTS (SELECT 1 FROM #CoordinaHistorialPendientes pendiente WHERE pendiente.pedido=o.CodOrder)"}
       GROUP BY o.CodOrder
     ), PedFin AS (
-      SELECT pedido, fecha_pedido, n_of, tiene_seccion, pendiente_seccion, pendiente_total,
+      SELECT pedido, fecha_pedido, n_of, ${cada((s) => `tiene_${s.col}, pendiente_${s.col},`, " ")} pendiente_total,
         fecha_entrega, pendiente_entrega, trabajo_abierto, fecha_entregado,
-        CASE WHEN tiene_seccion=1 THEN fin_seccion ELSE fin_total END AS finalizada
+        ${cada((s) => `CASE WHEN tiene_${s.col}=1 THEN fin_${s.col} ELSE fin_total END AS ${s.finalizada}`, ",\n        ")}
       FROM ResumenPedido
     )
     SELECT * INTO #CoordinaHistorialFinalizados FROM PedFin;

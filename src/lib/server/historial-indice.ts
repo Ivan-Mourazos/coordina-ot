@@ -1,6 +1,6 @@
 import type { ConnectionPool, Request } from "mssql";
 import { getPool } from "./db";
-import { ctesFinalizacionHistorial } from "./historial-finalizacion-sql";
+import { ctesFinalizacionSecciones } from "./historial-finalizacion-sql";
 import { guardarInstantanea, leerInstantanea, rutaInstantanea } from "./historial-instantanea";
 import { familiaDeTexto } from "./rps";
 import { COD_RPS_POR_OPERARIO } from "./operarios";
@@ -61,15 +61,16 @@ interface FilaBase {
   pedido: string | null;
   fecha_pedido: Date | null;
   n_of: number | null;
-  tiene_seccion: number | null;
-  pendiente_seccion: number | null;
   pendiente_total: number | null;
   fecha_entrega: Date | null;
   pendiente_entrega: number | null;
   trabajo_abierto: number | null;
   fecha_entregado: Date | null;
-  finalizada: Date | null;
 }
+
+/** Las columnas de cada sección (ver ctesFinalizacionSecciones). */
+type FilaSecciones = Record<`tiene_${SeccionId}` | `pendiente_${SeccionId}`, number | null>
+  & Record<`finalizada_${SeccionId}`, Date | null>;
 
 interface FilaTexto {
   pedido: string | null;
@@ -125,33 +126,38 @@ function compartidor() {
   };
 }
 
-async function baseDe(seccion: SeccionId): Promise<BaseHistorial[]> {
+/** Las listas de todas las secciones, en UNA consulta. Antes era una por
+ *  sección y casi todo el trabajo se repetía. */
+async function basesDe(secciones: readonly SeccionId[]): Promise<Record<SeccionId, BaseHistorial[]>> {
   const pool = await getPool();
   const req = peticionLarga(pool);
   // Sin pendientes: la lista vale para cualquiera. Lo que sigue vivo en
   // CoordinaOT se quita al consultar, con el tablero de ese momento.
   req.input("pendientes", "<pedidos></pedidos>");
-  const base: BaseHistorial[] = [];
-  await porFilas<FilaBase>(req, `${ctesFinalizacionHistorial(seccion)}
-    SELECT pedido, fecha_pedido, n_of, tiene_seccion, pendiente_seccion, pendiente_total,
-           fecha_entrega, pendiente_entrega, trabajo_abierto, fecha_entregado, finalizada FROM PedFin;
+  const base = {} as Record<SeccionId, BaseHistorial[]>;
+  for (const s of secciones) base[s] = [];
+  await porFilas<FilaBase & FilaSecciones>(req, `${ctesFinalizacionSecciones(secciones)}
+    SELECT pedido, fecha_pedido, n_of, pendiente_total, fecha_entrega, pendiente_entrega, trabajo_abierto, fecha_entregado,
+           ${secciones.map((s) => `tiene_${s}, pendiente_${s}, finalizada_${s}`).join(", ")} FROM PedFin;
     DROP TABLE #CoordinaHistorialPendientes;
     DROP TABLE #CoordinaHistorialFinalizados;`, (f) => {
     const pedido = (f.pedido ?? "").trim();
     if (!pedido) return;
-    base.push({
-      pedido,
-      fechaPedido: ms(f.fecha_pedido),
-      nOf: f.n_of ?? 0,
-      tieneSeccion: f.tiene_seccion === 1,
-      pendienteSeccion: f.pendiente_seccion === 1,
-      pendienteTotal: f.pendiente_total === 1,
-      fechaEntrega: ms(f.fecha_entrega),
-      pendienteEntrega: f.pendiente_entrega === 1,
-      trabajoAbierto: f.trabajo_abierto === 1,
-      fechaEntregado: ms(f.fecha_entregado),
-      finalizada: ms(f.finalizada),
-    });
+    for (const s of secciones) {
+      base[s].push({
+        pedido,
+        fechaPedido: ms(f.fecha_pedido),
+        nOf: f.n_of ?? 0,
+        tieneSeccion: f[`tiene_${s}`] === 1,
+        pendienteSeccion: f[`pendiente_${s}`] === 1,
+        pendienteTotal: f.pendiente_total === 1,
+        fechaEntrega: ms(f.fecha_entrega),
+        pendienteEntrega: f.pendiente_entrega === 1,
+        trabajoAbierto: f.trabajo_abierto === 1,
+        fechaEntregado: ms(f.fecha_entregado),
+        finalizada: ms(f[`finalizada_${s}`]),
+      });
+    }
   });
   return base;
 }
@@ -258,13 +264,8 @@ export async function construirIndice(): Promise<IndiceHistorial> {
 async function construir(): Promise<IndiceHistorial> {
   const t0 = Date.now();
   // Una lista por sección, derivada de SECCIONES: la sección nueva entra sola.
-  //
-  // SEGUIDAS, no en paralelo. Cada una es una consulta pesada a RPS (la base de
-  // producción), y con la tercera sección serían tres a la vez: eso no se ha
-  // medido y cambia la carga que le metemos a la BD de la fábrica. La lista se
-  // construye por detrás cada 30 min, así que lo que se gana en paralelo no lo
-  // nota nadie.
-  const base = {} as Record<SeccionId, BaseHistorial[]>;
+  // Las consultas, SEGUIDAS y no en paralelo: son pesadas, van contra la base
+  // de producción y por detrás, así que lo que se ganara no lo nota nadie.
   // Cuánto tarda cada consulta, para que el log diga CUÁL se ha ido de madre
   // el día que la lista tarde minutos y no solo que ha tardado.
   const pasos: string[] = [];
@@ -274,9 +275,7 @@ async function construir(): Promise<IndiceHistorial> {
     pasos.push(`${nombre} ${Date.now() - t}`);
     return r;
   };
-  for (const s of Object.keys(SECCIONES) as SeccionId[]) {
-    base[s] = await medir(s, () => baseDe(s));
-  }
+  const base = await medir("cierres", () => basesDe(Object.keys(SECCIONES) as SeccionId[]));
   const pedidos = new Set(Object.values(base).flat().map((b) => b.pedido));
   const info = await medir("textos", () => textosDe(pedidos));
   const personas = await medir("personas", () => personasDe());
