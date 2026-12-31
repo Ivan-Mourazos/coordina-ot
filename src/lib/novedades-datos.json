@@ -1,5 +1,17 @@
 [
   {
+    "id": "2026-12-31",
+    "hasta": "d9995fd",
+    "cambios": [
+      {
+        "tipo": "mejor",
+        "titulo": "Abrir un pedido ya no se queda esperando mientras se actualizan las listas",
+        "apartado": "produccion",
+        "tanda": 1
+      }
+    ]
+  },
+  {
     "id": "2026-12-27",
     "hasta": "1866d9e",
     "cambios": [
