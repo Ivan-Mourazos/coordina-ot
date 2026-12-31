@@ -52,8 +52,10 @@ export function AbrirCad({ pedido }: { pedido: string }) {
 
   if (datos?.configurado === false || (!datos && !error)) return null;
   const ficheros = datos?.ficheros ?? [];
-  const sinDwg = datos !== null && !ficheros.length;
-  const ayuda = error || (sinDwg ? "No hay DWG de este pedido en Oficina Técnica" : "Abrir el CAD del pedido en ZWCAD, en este PC");
+  // Sin DWG no hay nada que abrir: el botón no sale (31/12/2026). Antes
+  // se quedaba apagado. Si la consulta falla sí sale, para reintentar.
+  if (datos && !ficheros.length) return null;
+  const ayuda = error || "Abrir el CAD del pedido en ZWCAD, en este PC";
   const texto = <>{ocupado ? "Abriendo…" : "Abrir CAD"} <span aria-hidden="true">↗</span></>;
 
   return (
@@ -65,7 +67,7 @@ export function AbrirCad({ pedido }: { pedido: string }) {
       ) : (
         <button
           type="button"
-          disabled={sinDwg || ocupado}
+          disabled={ocupado}
           title={ayuda}
           onClick={() => {
             if (!datos) { setIntento((n) => n + 1); return; }

@@ -318,13 +318,17 @@ export function CabeceraFicha({
           {/* Los botones, a la derecha de los datos y en la MISMA línea (Iván,
               02/12/2026): con flex-wrap bajaban solos en cuanto la población
               era un poco larga. Ahora cede la población (se trunca). Junto al
-              código no le dejaban sitio al nombre. */}
-          <div className="flex items-center justify-between gap-x-3">
+              código no le dejaban sitio al nombre.
+              Solo si ni con la población recortada caben (un estado largo y
+              dos botones) bajan a su línea: antes se montaban encima de
+              «Entrega» (31/12/2026). Lo decide `w-min`: la lista pide lo que
+              mide con la población en su mínimo, y luego crece. */}
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
           {datos.length > 0 && (
-            <dl className="flex min-w-0 flex-1 gap-x-4">
+            <dl className="flex w-min min-w-0 flex-auto gap-x-4">
               {datos.map(({ k, v, aLaDerecha }) => (
                 // Solo cede la población, que es lo único largo.
-                <div key={k} className={`min-w-0 ${k === "Entrega" ? "" : "shrink-0"} ${aLaDerecha ? "ml-auto" : ""}`}>
+                <div key={k} className={`${k === "Entrega" ? "w-18 min-w-0 max-w-max grow" : "w-max shrink-0"} ${aLaDerecha ? "ml-auto" : ""}`}>
                   <dt className="text-[10px] font-semibold uppercase tracking-wide text-text-muted">{k}</dt>
                   <dd
                     className="m-0 flex h-5 min-w-0 items-center text-xs font-semibold text-text"
