@@ -408,20 +408,30 @@ async function tareasConTiempo(
     fSol: Date | null;
     minutos: number | null;
   }>(`
+    -- Por pasos: las OF, sus tareas que cumplen, y solo de esas lo demás.
+    SET NOCOUNT ON;
+    ${borrarTemporales("ofs", "tareas")}
+    ${ofsEnSituacion(situaciones)}
+    SELECT task.IDMOTask
+    INTO #tareas
+    FROM #ofs o
+    JOIN dbo.CPRMOTask task ON task.IDManufacturingOrder = o.IDManufacturingOrder
+    WHERE task.CodCompany = '001' AND task.PercentProgress < 100 AND ${condicion};
     SELECT task.IDMOTask AS idTarea, mo.CodManufacturingOrder AS [of], pedido.pedido, pedido.cliente,
            mo.Priority AS prioridad, task.CodMOTask AS tarea, CAST(task.Description AS varchar(300)) AS descripcion,
            rm.CodMOResourceMachine AS maq, sit.Description AS situacion, pedido.fechaExigida AS fSol,
            ${MINUTOS_TAREA("task")} AS minutos
-    FROM dbo.CPRMOTask task
+    FROM #tareas tt
+    JOIN dbo.CPRMOTask task ON task.IDMOTask = tt.IDMOTask
     JOIN dbo.CPRManufacturingOrder mo ON mo.IDManufacturingOrder = task.IDManufacturingOrder
     JOIN dbo.CPRManufacturingOrderSituation sit ON sit.IDManufacturingOrderSituation = mo.IDMOSituation
       AND sit.CodCompany = mo.CodCompany
     JOIN dbo.STKArticle art ON art.IDArticle = mo.IDArticle
     JOIN dbo.CPRMOResourceMachine rm ON rm.IDMOTask = task.IDMOTask
     ${pedidoDe(false, series)}
-    WHERE task.CodCompany = '001' AND ${situaciones} AND task.PercentProgress < 100
-      AND art.CodArticle <> 'diseño' AND ${condicion}
-    ORDER BY mo.Priority, pedido.fechaExigida, mo.CodManufacturingOrder, task.CodMOTask`);
+    WHERE art.CodArticle <> 'diseño'
+    ORDER BY mo.Priority, pedido.fechaExigida, mo.CodManufacturingOrder, task.CodMOTask;
+    ${borrarTemporales("ofs", "tareas")}`);
   const filas = unaFilaPorTarea(r.recordset);
   const acabadas = await finalizadasEnOlanet(pool, filas.map((f) => ({ of: f.of.trim(), tarea: f.tarea.trim() })));
   return filas
@@ -787,33 +797,39 @@ const SQL_SIN_GESTIONAR = `
 // Las cantidades van en valor absoluto: Compras a veces mete la línea en
 // negativo (AR.26.05523: −1, sin recibir) y saldría «Recibida» con 0 ≥ −1.
 const SQL_CON_OE = `
-    WITH oe AS (
-      SELECT t.IDMOTask, t.IDManufacturingOrder, t.Description, t.IDSupplier, t.CreationTimestamp
-      FROM dbo.CPRManufacturingOrder mo
-      JOIN dbo.CPRManufacturingOrderSituation sit ON sit.IDManufacturingOrderSituation = mo.IDMOSituation
-        AND sit.CodCompany = mo.CodCompany
-      JOIN dbo.CPRMOTask t ON t.IDManufacturingOrder = mo.IDManufacturingOrder
-      WHERE mo.CodCompany = '001' AND sit.CodSituation <> '6' AND t.CodCompany = '001' AND t.[External] = 1),
-    lineas AS (
-      SELECT l.IDMOTask, l.IDOrderLine, l.Quantity, l.ReceivedQuantity, l.ReceptionDate, po.OrderDate, prov.Description AS proveedor,
-             ROW_NUMBER() OVER (PARTITION BY l.IDMOTask ORDER BY po.OrderDate DESC, l.IDOrderLine DESC) AS n
-      FROM dbo.PUROrderLine l
-      JOIN oe ON oe.IDMOTask = l.IDMOTask
-      JOIN dbo.PUROrder po ON po.IDOrder = l.IDOrder
-      LEFT JOIN dbo.PURSupplier prov ON prov.IDSupplier = po.IDSupplier
-      WHERE l.CodCompany = '001'),
-    albaran AS (
-      SELECT dl.IDOrderLine, MAX(dn.DeliveryNoteDate) AS recibidaEl
-      FROM lineas
-      JOIN dbo.PURDeliveryNoteLine dl ON dl.IDOrderLine = lineas.IDOrderLine
-      JOIN dbo.PURDeliveryNote dn ON dn.IDDeliveryNote = dl.IDDeliveryNote
-      GROUP BY dl.IDOrderLine),
+    -- Por pasos: las OF abiertas, sus tareas exteriores, sus compras y los
+    -- albaranes. Cada uno tarda menos de 0,3 s; juntos, de 3 a 12 s.
+    SET NOCOUNT ON;
+    ${borrarTemporales("ofs", "oe", "compras", "albaranes")}
+    ${ofsEnSituacion("sit.CodSituation <> '6'")}
+    SELECT t.IDMOTask, t.IDManufacturingOrder, t.Description, t.IDSupplier, t.CreationTimestamp
+    INTO #oe
+    FROM #ofs o
+    JOIN dbo.CPRMOTask t ON t.IDManufacturingOrder = o.IDManufacturingOrder
+    WHERE t.CodCompany = '001' AND t.[External] = 1;
+    SELECT l.IDMOTask, l.IDOrderLine, l.IDOrder, l.Quantity, l.ReceivedQuantity, l.ReceptionDate
+    INTO #compras
+    FROM #oe oe
+    JOIN dbo.PUROrderLine l ON l.IDMOTask = oe.IDMOTask
+    WHERE l.CodCompany = '001';
+    SELECT dl.IDOrderLine, MAX(dn.DeliveryNoteDate) AS recibidaEl
+    INTO #albaranes
+    FROM #compras c
+    JOIN dbo.PURDeliveryNoteLine dl ON dl.IDOrderLine = c.IDOrderLine
+    JOIN dbo.PURDeliveryNote dn ON dn.IDDeliveryNote = dl.IDDeliveryNote
+    GROUP BY dl.IDOrderLine;
+    WITH lineas AS (
+      SELECT c.IDMOTask, c.IDOrderLine, c.Quantity, c.ReceivedQuantity, c.ReceptionDate, po.OrderDate, prov.Description AS proveedor,
+             ROW_NUMBER() OVER (PARTITION BY c.IDMOTask ORDER BY po.OrderDate DESC, c.IDOrderLine DESC) AS n
+      FROM #compras c
+      JOIN dbo.PUROrder po ON po.IDOrder = c.IDOrder
+      LEFT JOIN dbo.PURSupplier prov ON prov.IDSupplier = po.IDSupplier),
     compra AS (
       SELECT IDMOTask, SUM(ABS(Quantity)) AS pedida, SUM(ABS(ReceivedQuantity)) AS recibida,
              MIN(OrderDate) AS pedidoProveedor, MAX(ReceptionDate) AS prevista, MAX(albaran.recibidaEl) AS recibidaEl,
              MAX(CASE WHEN n = 1 THEN proveedor END) AS proveedor
       FROM lineas
-      LEFT JOIN albaran ON albaran.IDOrderLine = lineas.IDOrderLine
+      LEFT JOIN #albaranes albaran ON albaran.IDOrderLine = lineas.IDOrderLine
       GROUP BY IDMOTask)
     SELECT oe.IDMOTask AS clave, mo.CodManufacturingOrder AS [of], pedido.pedido, pedido.cliente,
            CAST(oe.Description AS varchar(300)) AS oe,
@@ -828,11 +844,12 @@ const SQL_CON_OE = `
              ELSE 'Pendiente'
            END AS estado,
            CASE WHEN compra.recibida >= compra.pedida THEN 1 END AS amarilla
-    FROM oe
+    FROM #oe oe
     JOIN dbo.CPRManufacturingOrder mo ON mo.IDManufacturingOrder = oe.IDManufacturingOrder
     LEFT JOIN compra ON compra.IDMOTask = oe.IDMOTask
     LEFT JOIN dbo.PURSupplier provTarea ON provTarea.IDSupplier = oe.IDSupplier
-    ${pedidoDe()}`;
+    ${pedidoDe()};
+    ${borrarTemporales("ofs", "oe", "compras", "albaranes")}`;
 
 // OE por hoja de almacén (Cristina, 23/11/2026: AR.26.05523 y AR.26.05465).
 // Sin OF no hay tarea exterior: Compras pide el artículo al lacador colgando
