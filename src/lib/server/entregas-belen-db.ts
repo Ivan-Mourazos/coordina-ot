@@ -37,14 +37,15 @@ import { ES_RPS, iso, texto, TIPO_AVISO } from "./rps-belen-comun";
 // pasaba de 0,1 s a 33 s (los movimientos no tienen índice por línea); en tres
 // pasos, 0,2 s las candidatas (albarán de los últimos 90 días, como «Sin
 // recoger») y 0,3-1 s sus movimientos. Ese día eran 5 líneas y caía 1.
-const COLUMNAS = `
+const columnas = (subidas: string) => `
   SELECT ped.CodOrder AS codigo, mo.CodManufacturingOrder AS [of], cli.Description AS cliente,
          mo.Priority AS prioridad, lin.Quantity AS cantidad, art.CodArticle AS articulo,
          CAST(art.Description AS varchar(300)) AS articuloDescripcion,
          fe.DescripcionFormaEntregaPedido AS formaEntrega, lc.TextoRotulacion AS rotulacion,
          lin.ReceptionDemandDate AS fSol, mo.Quantity AS cantidadOF,
-         (SELECT SUM(Quantity) FROM dbo.CPRImputationEntryProduct
-           WHERE CodCompany = '001' AND IDManufacturingOrder = mo.IDManufacturingOrder) AS subidas`;
+         ${subidas} AS subidas`;
+const COLUMNAS = columnas(`(SELECT SUM(Quantity) FROM dbo.CPRImputationEntryProduct
+           WHERE CodCompany = '001' AND IDManufacturingOrder = mo.IDManufacturingOrder)`);
 
 const JOINS = `
   JOIN dbo.FACOrderSL ped ON ped.IDOrder = lin.IDOrder
@@ -55,24 +56,67 @@ const JOINS = `
   LEFT JOIN dbo._FormaEntregaPedido fe ON fe.IDFormaEntregaPedido = lc.IDFormaEntrega
   LEFT JOIN dbo.CPRManufacturingOrderSituation sit ON sit.IDManufacturingOrderSituation = mo.IDMOSituation`;
 
+const SITUACION_Y_SERIE = `ISNULL(sit.CodSituation, '') NOT IN ('6', '7')
+    AND (ped.CodOrder LIKE 'AR.%' OR ped.CodOrder LIKE 'SA.%' OR ped.CodOrder LIKE 'BE.%')`;
+
+/** La tarea `t` tiene un aviso TP o COT colgado: es una visita. */
+const ES_VISITA = `
+          SELECT 1 FROM dbo._CPRMOTask_Custom cu
+          JOIN dbo.MANMaintenanceWarning w ON w.IDMaintenanceWarning = cu.IDMaintenanceWarning
+          WHERE cu.IDMOTask = t.IDMOTask AND w.IDMaintenanceWarningType IN (${Object.keys(TIPO_AVISO).map((k) => `'${k}'`).join(", ")})`;
+
 const sinAcabar = (tareaExtra = "") => `
-    AND ISNULL(sit.CodSituation, '') NOT IN ('6', '7')
-    AND (ped.CodOrder LIKE 'AR.%' OR ped.CodOrder LIKE 'SA.%' OR ped.CodOrder LIKE 'BE.%')
+    AND ${SITUACION_Y_SERIE}
     AND EXISTS (
       SELECT 1 FROM dbo.CPRMOTask t
       WHERE t.IDManufacturingOrder = mo.IDManufacturingOrder AND t.PercentProgress < 100${tareaExtra}
         AND ISNULL((SELECT TOP (1) e.idestadoof FROM dbo.tgm_estadosof_olanet e
                     WHERE e.orden = mo.CodManufacturingOrder AND e.fase = t.CodMOTask
                     ORDER BY e.fecha_cambio DESC), 0) <> 3
-        AND NOT EXISTS (
-          SELECT 1 FROM dbo._CPRMOTask_Custom cu
-          JOIN dbo.MANMaintenanceWarning w ON w.IDMaintenanceWarning = cu.IDMaintenanceWarning
-          WHERE cu.IDMOTask = t.IDMOTask AND w.IDMaintenanceWarningType IN (${Object.keys(TIPO_AVISO).map((k) => `'${k}'`).join(", ")})))`;
+        AND NOT EXISTS (${ES_VISITA}))`;
 const SIN_ACABAR = sinAcabar();
 
-const SQL = `${COLUMNAS}
-  FROM dbo.FACOrderLineSL lin${JOINS}
-  WHERE lin.CodCompany = '001' AND ped.CodCompany = '001' AND lin.PendingDelivery = 1${SIN_ACABAR}`;
+// Por pasos y no con SIN_ACABAR en una sola consulta: primero las líneas
+// pendientes, luego sus tareas abiertas, y solo de esas se mira si son visita y
+// qué dice OLANET. Mismas filas; medido el 31/12/2026 (ver el commit). La
+// condición es la MISMA que SIN_ACABAR: si cambia una, cambia la otra.
+const TEMPORALES = ["lineas", "tareas", "vivas", "subidas"]
+  .map((t) => `IF OBJECT_ID('tempdb..#${t}') IS NOT NULL DROP TABLE #${t};`)
+  .join("\n  ");
+const SQL = `
+  SET NOCOUNT ON;
+  ${TEMPORALES}
+  SELECT lin.IDOrderLine, lin.IDManufacturingOrder, mo.CodManufacturingOrder
+  INTO #lineas
+  FROM dbo.FACOrderLineSL lin
+  JOIN dbo.FACOrderSL ped ON ped.IDOrder = lin.IDOrder
+  JOIN dbo.CPRManufacturingOrder mo ON mo.IDManufacturingOrder = lin.IDManufacturingOrder
+  LEFT JOIN dbo.CPRManufacturingOrderSituation sit ON sit.IDManufacturingOrderSituation = mo.IDMOSituation
+  WHERE lin.CodCompany = '001' AND ped.CodCompany = '001' AND lin.PendingDelivery = 1
+    AND ${SITUACION_Y_SERIE};
+  SELECT t.IDMOTask, t.IDManufacturingOrder, l.CodManufacturingOrder AS orden, t.CodMOTask AS fase
+  INTO #tareas
+  FROM (SELECT DISTINCT IDManufacturingOrder, CodManufacturingOrder FROM #lineas) l
+  JOIN dbo.CPRMOTask t ON t.IDManufacturingOrder = l.IDManufacturingOrder
+  WHERE t.PercentProgress < 100;
+  SELECT DISTINCT t.IDManufacturingOrder
+  INTO #vivas
+  FROM #tareas t
+  WHERE ISNULL((SELECT TOP (1) e.idestadoof FROM dbo.tgm_estadosof_olanet e
+                WHERE e.orden = t.orden AND e.fase = t.fase
+                ORDER BY e.fecha_cambio DESC), 0) <> 3
+    AND NOT EXISTS (${ES_VISITA});
+  SELECT IDManufacturingOrder, SUM(Quantity) AS cantidad
+  INTO #subidas
+  FROM dbo.CPRImputationEntryProduct
+  WHERE CodCompany = '001' AND IDManufacturingOrder IN (SELECT IDManufacturingOrder FROM #vivas)
+  GROUP BY IDManufacturingOrder;
+  ${columnas("sub.cantidad")}
+  FROM #lineas l
+  JOIN #vivas viva ON viva.IDManufacturingOrder = l.IDManufacturingOrder
+  JOIN dbo.FACOrderLineSL lin ON lin.IDOrderLine = l.IDOrderLine${JOINS}
+  LEFT JOIN #subidas sub ON sub.IDManufacturingOrder = mo.IDManufacturingOrder;
+  ${TEMPORALES}`;
 
 /** Albaranes de los últimos 90 días, por línea (como «Sin recoger»). */
 const CTE_ALBARANADAS = `

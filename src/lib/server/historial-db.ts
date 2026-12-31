@@ -1463,9 +1463,8 @@ export async function leerHistorialPedidoDetalle(
   actual?: Pedido,
 ): Promise<HistorialPedidoDetalle> {
   const parcial = actual && seleccionarHistorial([actual], leerPasados(seccion)).parciales.get(pedido);
-  const todas = await leerHistorialPedido(pedido); // ya respeta mock/rps
-  const ofs = parcial ? todas.filter((of) => parcial.ordenes.has(of.codigo)) : todas;
-  if (ES_MOCK) return detalleCabeceraMock(pedido, ofs, parcial);
+  const deLaFicha = (todas: HistorialOF[]) => (parcial ? todas.filter((of) => parcial.ordenes.has(of.codigo)) : todas);
+  if (ES_MOCK) return detalleCabeceraMock(pedido, deLaFicha(await leerHistorialPedido(pedido)), parcial);
 
   const pool = await getPool();
 
@@ -1474,9 +1473,10 @@ export async function leerHistorialPedidoDetalle(
   // pintaban ("Lo vendido" y "Montaje y envío"): decían lo mismo que el parte
   // escaneado que se está viendo al lado, así que eran una consulta más a RPS
   // en cada apertura de ficha para repetir lo que ya estaba en pantalla.
-  const documentos = await leerDocumentosPedido(pedido);
-
-  const cab = (
+  //
+  // Las cinco lecturas van A LA VEZ: ninguna necesita lo que trae otra, y en
+  // fila la ficha esperaba la suma de todas (31/12/2026).
+  const leerCabecera = async () => (
     await pool.request().input("pedido", pedido).query<FilaCabecera>(`
       SELECT TOP 1 o.CodOrder AS pedido, cli.Description AS cliente,
              d.Description AS negocio, o.CityDelivery AS ciudad, o.Comment AS comentario,
@@ -1494,7 +1494,7 @@ export async function leerHistorialPedidoDetalle(
   if (parcial) {
     peticionPiezas.input("ordenes", `<ofs>${[...parcial.ordenes].map((of) => `<o>${textoXml(of)}</o>`).join("")}</ofs>`);
   }
-  const pp = (
+  const leerPiezas = async () => (
     await peticionPiezas.query<{ prioridad: number | null; piezas: number | null }>(`
       SELECT MAX(mo.Priority) AS prioridad, SUM(${piezasOfSql("mo", "lin")}) AS piezas
       FROM dbo.CPRManufacturingOrder mo
@@ -1511,7 +1511,7 @@ export async function leerHistorialPedidoDetalle(
     `)
   ).recordset[0] ?? { prioridad: null, piezas: null };
 
-  const fin = parcial ? null : (
+  const leerFin = async () => parcial ? null : (
     await pool.request().input("pedido", pedido).input("pendientes", "<pedidos/>")
       .query<{ finalizada: Date | null }>(`
       ${ctesFinalizacionHistorial(seccion, "o.CodOrder=@pedido")}
@@ -1522,6 +1522,11 @@ export async function leerHistorialPedidoDetalle(
       DROP TABLE #CoordinaHistorialFinalizados;
     `)
   ).recordset[0]?.finalizada ?? null;
+
+  const [todas, documentos, cab, pp, fin] = await Promise.all([
+    leerHistorialPedido(pedido), leerDocumentosPedido(pedido), leerCabecera(), leerPiezas(), leerFin(),
+  ]);
+  const ofs = deLaFicha(todas);
 
   const fila: FilaCabecera = cab ?? {
     pedido,
