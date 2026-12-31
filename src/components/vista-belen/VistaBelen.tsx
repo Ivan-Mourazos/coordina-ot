@@ -5,6 +5,7 @@ import type { PedidoEncontrado } from "@/lib/buscador";
 import { esRangoFecha, interpretarBusqueda, RANGOS_FECHA, type RangoFecha } from "@/lib/codigo-busqueda";
 import { fechaCorta, type PedidoBelen } from "@/lib/vista-belen";
 import { esIdLista, filasALaVista, FILTRO_LISTA_INICIAL, LISTAS_BELEN, type FilaLista, type FiltroLista, type IdLista } from "@/lib/vista-belen-listas";
+import { crearTurnos } from "@/lib/turnos";
 import { Logo } from "../Logo";
 import { useVersionNueva, VersionNueva } from "../VersionNueva";
 import { PedidoBelenView } from "./PedidoBelen";
@@ -86,6 +87,9 @@ async function pedirJson<T>(url: string, senal?: AbortSignal): Promise<T> {
  *  recalculan en el servidor como mucho cada 2 min, así que más a menudo no
  *  traería nada nuevo. */
 const REFRESCO_MS = 5 * 60_000;
+/** Las listas se piden de tres en tres: con HTTP/1.1 el navegador solo abre 6
+ *  conexiones por web, y las 20 a la vez dejaban esperando al pedido. */
+const peticionesDeListas = crearTurnos(3);
 
 const pasoActual = (): number => {
   const s = history.state as Partial<PasoHistorial> | null;
@@ -109,6 +113,7 @@ export function VistaBelen({
   const ordenListas = usePestanasOrdenables(`coordina.belen.pestanas-listas:${miId ?? "local"}`, LISTAS_BELEN, { grupoDe, vertical: true });
   // La primera de la columna: el primer grupo con listas, en SU orden.
   const lista: IdLista = listaElegida ?? enGrupos(ordenListas.items)[0].items[0].id;
+  const listaRef = useRef(lista);
   const [listas, setListas] = useState<Partial<Record<IdLista, CargaLista>>>({});
   // La píldora de la columna se vuelve a medir al cambiar de lista, de orden o
   // al volver a la pestaña (la columna se monta de nuevo).
@@ -141,21 +146,34 @@ export function VistaBelen({
   const cargarLista = useCallback(async (id: IdLista, forzar = false) => {
     setListas((ls) => ({ ...ls, [id]: ls[id]?.tipo === "listo" ? { ...ls[id], actualizando: true } : { tipo: "cargando" } }));
     try {
-      const { filas, calculadaAt } = await pedirJson<{ filas: FilaLista[]; calculadaAt: string }>(
+      const pedir = () => pedirJson<{ filas: FilaLista[]; calculadaAt: string }>(
         `/api/vista-belen?lista=${id}${forzar ? "&forzar=1" : ""}`,
       );
+      // «Actualizar» no espera turno.
+      const { filas, calculadaAt } = await (forzar ? pedir() : peticionesDeListas.pedir(id, pedir));
       setListas((ls) => ({ ...ls, [id]: { tipo: "listo", filas, calculadaAt } }));
     } catch (e) {
       setListas((ls) => ({ ...ls, [id]: { tipo: "error", mensaje: (e as Error).message } }));
     }
   }, []);
 
+  /** Todas, empezando por la que está abierta. */
+  const cargarListas = useCallback(() => {
+    const abierta = listaRef.current;
+    void cargarLista(abierta);
+    LISTAS_BELEN.forEach((l) => l.id !== abierta && void cargarLista(l.id));
+  }, [cargarLista]);
+
   useEffect(() => {
     // Fuera del cuerpo del efecto: cargarLista pinta «Cargando» al momento.
-    void Promise.resolve().then(() => {
-      LISTAS_BELEN.forEach((l) => void cargarLista(l.id));
-    });
-  }, [cargarLista]);
+    void Promise.resolve().then(cargarListas);
+  }, [cargarListas]);
+  // Al abrir una que aún espera turno, pasa delante. También al entrar: su
+  // orden guardado llega después de pedirlas y puede cambiar cuál es la primera.
+  useEffect(() => {
+    listaRef.current = lista;
+    peticionesDeListas.adelantar(lista);
+  }, [lista]);
 
   // ── Pedidos ────────────────────────────────────────────────────────────────
   const mostrarPedido = useCallback(async (codigo: string, ofResaltada: string | null, abrirNotas = false) => {
@@ -209,9 +227,11 @@ export function VistaBelen({
     const refrescar = () => {
       if (document.visibilityState !== "visible" || Date.now() - ultima < REFRESCO_MS - 5_000) return;
       ultima = Date.now();
-      LISTAS_BELEN.forEach((l) => void cargarLista(l.id));
-      setRefresco((n) => n + 1);
-      void actualizarPedido();
+      // Primero el pedido abierto, que es lo que se está mirando.
+      void actualizarPedido().finally(() => {
+        cargarListas();
+        setRefresco((n) => n + 1);
+      });
     };
     const reloj = window.setInterval(refrescar, REFRESCO_MS);
     document.addEventListener("visibilitychange", refrescar);
@@ -219,7 +239,7 @@ export function VistaBelen({
       window.clearInterval(reloj);
       document.removeEventListener("visibilitychange", refrescar);
     };
-  }, [cargarLista, actualizarPedido]);
+  }, [cargarListas, actualizarPedido]);
 
   const setFiltroLista = useCallback(
     (accion: SetStateAction<FiltroLista>) =>

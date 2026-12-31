@@ -5,6 +5,7 @@ import type { FilaLista, IdLista } from "../vista-belen-listas";
 import { ES_RPS, FEATURE_COMPROMETIDA, horaDeSegundos, iso, texto, TIPO_AVISO } from "./rps-belen-comun";
 import { nombreHistorial } from "../nombre-historial";
 import { listaInstalaciones } from "./instalacion-db";
+import { crearTurnos } from "../turnos";
 
 // ─── Vista de Belén: las consultas de las listas ─────────────────────────────
 // Solo lectura, contra RPS. Cada lista sale de una hoja de sus Excels (leídos
@@ -623,33 +624,32 @@ async function tpCotSinRematar(pool: sql.ConnectionPool): Promise<FilaLista[]> {
         JOIN dbo._CPRMOTask_Custom c ON c.IDMOTask = t.IDMOTask
         JOIN dbo.MANMaintenanceWarning w ON w.IDMaintenanceWarning = c.IDMaintenanceWarning
         WHERE t.IDManufacturingOrder = mo.IDManufacturingOrder AND w.IDMaintenanceWarningType IN (${tipos}))`;
-  const [ofs, avisos, tareas] = await Promise.all([
-    pool.request().query<{
-      id: string; of: string; pedido: string; cliente: string | null; prioridad: number | null;
-      articulo: string | null; situacion: string | null; fSol: Date | null; cantidad: number; subidas: number | null;
-    }>(`
-      SELECT mo.IDManufacturingOrder AS id, mo.CodManufacturingOrder AS [of], pedido.pedido, pedido.cliente,
-             mo.Priority AS prioridad, CAST(art.Description AS varchar(300)) AS articulo,
-             sit.Description AS situacion, pedido.fechaExigida AS fSol, mo.Quantity AS cantidad,
-             (SELECT SUM(Quantity) FROM dbo.CPRImputationEntryProduct
-               WHERE CodCompany = '001' AND IDManufacturingOrder = mo.IDManufacturingOrder) AS subidas
-      ${candidatas("JOIN dbo.STKArticle art ON art.IDArticle = mo.IDArticle")}`),
-    pool.request().query<{ id: string; tipo: string; cierre: Date | null }>(`
-      SELECT mo.IDManufacturingOrder AS id, w.IDMaintenanceWarningType AS tipo, w.ClosingDate AS cierre
-      FROM dbo.CPRMOTask t2
-      JOIN dbo._CPRMOTask_Custom c2 ON c2.IDMOTask = t2.IDMOTask
-      JOIN dbo.MANMaintenanceWarning w ON w.IDMaintenanceWarning = c2.IDMaintenanceWarning
-      JOIN (SELECT mo.IDManufacturingOrder ${candidatas()}) mo ON mo.IDManufacturingOrder = t2.IDManufacturingOrder
-      WHERE w.IDMaintenanceWarningType IN (${tipos})`),
-    // Las tareas que no son visita y RPS no da por acabadas.
-    pool.request().query<{ id: string; of: string; tarea: string }>(`
-      SELECT mo.IDManufacturingOrder AS id, mo.CodManufacturingOrder AS [of], t2.CodMOTask AS tarea
-      FROM dbo.CPRMOTask t2
-      JOIN (SELECT mo.IDManufacturingOrder, mo.CodManufacturingOrder ${candidatas()}) mo
-        ON mo.IDManufacturingOrder = t2.IDManufacturingOrder
-      LEFT JOIN dbo._CPRMOTask_Custom c2 ON c2.IDMOTask = t2.IDMOTask
-      WHERE t2.CodCompany = '001' AND t2.PercentProgress < 100 AND c2.IDMaintenanceWarning IS NULL`),
-  ]);
+  // Una detrás de otra: cada lista usa UNA conexión (ver LISTAS_A_LA_VEZ).
+  const ofs = await pool.request().query<{
+    id: string; of: string; pedido: string; cliente: string | null; prioridad: number | null;
+    articulo: string | null; situacion: string | null; fSol: Date | null; cantidad: number; subidas: number | null;
+  }>(`
+    SELECT mo.IDManufacturingOrder AS id, mo.CodManufacturingOrder AS [of], pedido.pedido, pedido.cliente,
+           mo.Priority AS prioridad, CAST(art.Description AS varchar(300)) AS articulo,
+           sit.Description AS situacion, pedido.fechaExigida AS fSol, mo.Quantity AS cantidad,
+           (SELECT SUM(Quantity) FROM dbo.CPRImputationEntryProduct
+             WHERE CodCompany = '001' AND IDManufacturingOrder = mo.IDManufacturingOrder) AS subidas
+    ${candidatas("JOIN dbo.STKArticle art ON art.IDArticle = mo.IDArticle")}`);
+  const avisos = await pool.request().query<{ id: string; tipo: string; cierre: Date | null }>(`
+    SELECT mo.IDManufacturingOrder AS id, w.IDMaintenanceWarningType AS tipo, w.ClosingDate AS cierre
+    FROM dbo.CPRMOTask t2
+    JOIN dbo._CPRMOTask_Custom c2 ON c2.IDMOTask = t2.IDMOTask
+    JOIN dbo.MANMaintenanceWarning w ON w.IDMaintenanceWarning = c2.IDMaintenanceWarning
+    JOIN (SELECT mo.IDManufacturingOrder ${candidatas()}) mo ON mo.IDManufacturingOrder = t2.IDManufacturingOrder
+    WHERE w.IDMaintenanceWarningType IN (${tipos})`);
+  // Las tareas que no son visita y RPS no da por acabadas.
+  const tareas = await pool.request().query<{ id: string; of: string; tarea: string }>(`
+    SELECT mo.IDManufacturingOrder AS id, mo.CodManufacturingOrder AS [of], t2.CodMOTask AS tarea
+    FROM dbo.CPRMOTask t2
+    JOIN (SELECT mo.IDManufacturingOrder, mo.CodManufacturingOrder ${candidatas()}) mo
+      ON mo.IDManufacturingOrder = t2.IDManufacturingOrder
+    LEFT JOIN dbo._CPRMOTask_Custom c2 ON c2.IDMOTask = t2.IDMOTask
+    WHERE t2.CodCompany = '001' AND t2.PercentProgress < 100 AND c2.IDMaintenanceWarning IS NULL`);
   const acabadas = await finalizadasEnOlanet(pool, tareas.recordset.map((t) => ({ of: t.of.trim(), tarea: t.tarea.trim() })));
   const pendientes = new Map<string, number>();
   for (const t of tareas.recordset) {
@@ -1084,7 +1084,9 @@ async function tiemposCerrados(pool: sql.ConnectionPool): Promise<FilaLista[]> {
 
 /** Primero los que siguen abiertos (hay que avisar ya); luego los cerrados. */
 async function tiemposAbiertos(pool: sql.ConnectionPool): Promise<FilaLista[]> {
-  const [ahora, cerrados] = await Promise.all([tiemposAbiertosAhora(pool), tiemposCerrados(pool)]);
+  // En serie, no a la vez: ver LISTAS_A_LA_VEZ.
+  const ahora = await tiemposAbiertosAhora(pool);
+  const cerrados = await tiemposCerrados(pool);
   return [...ahora, ...cerrados];
 }
 
@@ -1394,7 +1396,9 @@ export const CONSULTAS: Record<IdLista, (pool: sql.ConnectionPool) => Promise<Fi
   "tp-cot": (pool) => tpCotSinRematar(pool),
   "sin-gestionar": (pool) => comprobacion(pool, SQL_SIN_GESTIONAR),
   "con-oe": async (pool) => {
-    const [porOF, porAlmacen] = await Promise.all([comprobacion(pool, SQL_CON_OE), comprobacion(pool, SQL_CON_OE_ALMACEN)]);
+    // En serie, no a la vez: ver LISTAS_A_LA_VEZ.
+    const porOF = await comprobacion(pool, SQL_CON_OE);
+    const porAlmacen = await comprobacion(pool, SQL_CON_OE_ALMACEN);
     return [...porOF, ...porAlmacen].sort(porEstadoOE);
   },
   "incidencias": (pool) => incidencias(pool),
@@ -1413,6 +1417,14 @@ export const CONSULTAS: Record<IdLista, (pool: sql.ConnectionPool) => Promise<Fi
 const FRESCA_MS = 2 * 60_000;
 const CADUCA_MS = 30 * 60_000;
 
+/** Cuántas listas se calculan a la vez, mire quien mire. La pantalla las pide
+ *  todas juntas (unas 20) y la web solo tiene 5 conexiones con RPS: llenaban la
+ *  cola y abrir un pedido pasaba de 20 ms a 10,6 s de mediana (registro de
+ *  consultas, diciembre de 2026). Por eso cada lista hace sus consultas en
+ *  serie: una lista, una conexión. */
+const LISTAS_A_LA_VEZ = 2;
+const turnos = crearTurnos(LISTAS_A_LA_VEZ);
+
 interface Guardada {
   /** Cuándo se calcularon las filas que hay. */
   at: number;
@@ -1429,7 +1441,7 @@ export function olvidarListasBelen(): void {
 
 function recalcular(id: IdLista, g: Guardada): Promise<FilaLista[]> {
   if (g.enCurso) return g.enCurso;
-  const p = (ES_RPS() ? getPool().then((pool) => CONSULTAS[id](pool)) : Promise.resolve([]))
+  const p = (ES_RPS() ? turnos.pedir(id, () => getPool().then((pool) => CONSULTAS[id](pool))) : Promise.resolve([]))
     .then((filas) => {
       g.filas = filas;
       g.at = Date.now();
@@ -1459,6 +1471,9 @@ export async function leerListaBelen(id: IdLista, { forzar = false } = {}): Prom
     if (edad >= FRESCA_MS) recalcular(id, g).catch(() => {});
     return { filas: g.filas, calculadaAt: new Date(g.at).toISOString() };
   }
-  const filas = await recalcular(id, g);
+  const calculo = recalcular(id, g);
+  // Quien pulsa «Actualizar» está mirando esa lista: pasa delante.
+  if (forzar) turnos.adelantar(id);
+  const filas = await calculo;
   return { filas, calculadaAt: new Date(g.at).toISOString() };
 }

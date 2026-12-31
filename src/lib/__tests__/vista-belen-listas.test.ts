@@ -107,6 +107,55 @@ describe("«Actualizar» a mano recalcula aunque lo guardado sea reciente", () =
   });
 });
 
+describe("las listas se calculan de dos en dos", () => {
+  test("todas pedidas a la vez: nunca más de dos, y «Actualizar» pasa delante", async () => {
+    vi.stubEnv("DATASOURCE", "rps");
+    vi.mocked(getPool).mockResolvedValue({} as sql.ConnectionPool);
+    let ahora = 0;
+    let maximo = 0;
+    const orden: string[] = [];
+    const espias = LISTAS_BELEN.map((l) =>
+      vi.spyOn(CONSULTAS, l.id).mockImplementation(async () => {
+        orden.push(l.id);
+        maximo = Math.max(maximo, ++ahora);
+        await new Promise((r) => setTimeout(r, 1));
+        ahora--;
+        return [];
+      }),
+    );
+    try {
+      const todas = LISTAS_BELEN.map((l) => leerListaBelen(l.id));
+      const ultima = LISTAS_BELEN.at(-1)!.id;
+      await Promise.all([...todas, leerListaBelen(ultima, { forzar: true })]);
+      expect(maximo).toBe(2);
+      expect(orden[2]).toBe(ultima);
+      // Una vez cada una: la forzada se junta con la que ya esperaba.
+      expect([...orden].sort()).toEqual(LISTAS_BELEN.map((l) => l.id).sort());
+    } finally {
+      vi.unstubAllEnvs();
+      espias.forEach((e) => e.mockRestore());
+      olvidarListasBelen();
+      vi.mocked(getPool).mockReset();
+    }
+  });
+
+  test.each(Object.keys(IDS) as IdLista[])("%s usa una sola conexión", async (id) => {
+    let ahora = 0;
+    let maximo = 0;
+    const r = {
+      input: () => r,
+      query: async () => {
+        maximo = Math.max(maximo, ++ahora);
+        await new Promise((ok) => setTimeout(ok, 1));
+        ahora--;
+        return { recordset: [] };
+      },
+    };
+    await CONSULTAS[id]({ request: () => r } as unknown as sql.ConnectionPool);
+    expect(maximo).toBe(1);
+  });
+});
+
 describe("registro de listas de Belén", () => {
   test("cada IdLista tiene definición y consulta, sin ids repetidos", () => {
     const ids = Object.keys(IDS).sort();
