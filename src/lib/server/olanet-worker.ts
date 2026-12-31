@@ -241,9 +241,9 @@ export async function confirmarTraspasos(): Promise<number> {
     const suyos = pendientes.filter((iv) =>
       iv.ofIds.some((ofId) => maquinaDeTarea(ofId, iv.operarioId, porTarea) === maquina),
     );
-    const { dias, operarios } = diasYOperariosDe(suyos, COD_RPS_POR_OPERARIO);
+    const { dias, operarios, claves } = diasYOperariosDe(suyos, COD_RPS_POR_OPERARIO);
     for (const nombre of nombresDeMaquinaEnBonos(maquina)) {
-      for (const clave of await bonosTraspasados(dias, operarios, nombre)) yaEnRps.add(clave);
+      for (const clave of await bonosTraspasados(dias, operarios, nombre, claves)) yaEnRps.add(clave);
     }
   }
   if (yaEnRps.size === 0) return 0;

@@ -68,11 +68,17 @@ export async function buscarIdBoletin(
  *  Se acota por día y operario en vez de preguntar bono a bono: `sch_RPS_bonos`
  *  ronda el medio millón de filas y son decenas de tramos por vuelta. El cruce
  *  fino se hace en memoria con la clave exacta. Sin días u operarios no se
- *  pregunta nada. */
+ *  pregunta nada.
+ *
+ *  Con `soloClaves` se buscan en RPS solo esos bonos. Importa: entre los demás
+ *  de esos días están los de la OF genérica 0000001, que tiene 125.000
+ *  imputaciones, y con uno solo de ella la consulta pasa de 70 a 900 ms
+ *  (medido el 31/12/2026). Se lanza cada minuto. */
 export async function bonosTraspasados(
   dias: readonly string[],
   operarios: readonly string[],
   maquina: string,
+  soloClaves?: ReadonlySet<string>,
 ): Promise<Set<string>> {
   if (dias.length === 0 || operarios.length === 0) return new Set();
   const peticion = (await getPoolOlanet()).request().input("maquina", sql.VarChar(50), maquina);
@@ -94,22 +100,23 @@ export async function bonosTraspasados(
         AND ini IN (${marcasDia.join(", ")})
         AND operario IN (${marcasOp.join(", ")})`,
   );
-  const enRps = await documentosEnRps(
-    r.recordset.map((f) => ({ id: String(f.id), of: (f.of ?? "").trim() })),
-  );
-  return new Set(
-    r.recordset.filter((f) => enRps.has(String(f.id))).map((f) =>
-      claveBonoRps({
-        of: (f.of ?? "").trim(),
+  const bonos = r.recordset
+    .map((f) => {
+      const of = (f.of ?? "").trim();
+      const clave = claveBonoRps({
+        of,
         numope: (f.numope ?? "").trim(),
         operario: (f.operario ?? "").trim(),
         // `ini` es un DATETIME a medianoche UTC: se escribió así (ver
         // insertarBono), así que se lee así.
         ini: f.ini.toISOString().slice(0, 10),
         horaini: Number(f.horaini),
-      }),
-    ),
-  );
+      });
+      return { id: String(f.id), of, clave };
+    })
+    .filter((b) => !soloClaves || soloClaves.has(b.clave));
+  const enRps = await documentosEnRps(bonos);
+  return new Set(bonos.filter((b) => enRps.has(b.id)).map((b) => b.clave));
 }
 
 /** De esos bonos, cuáles tienen ya su imputación en RPS (`DocumentNumber`

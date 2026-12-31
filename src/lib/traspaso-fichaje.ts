@@ -41,18 +41,24 @@ export function intervaloYaEnRps(
   return bonos.length > 0 && bonos.every((b) => yaEnRps.has(claveBonoRps(b)));
 }
 
-/** Los días (YYYY-MM-DD, hora del taller) y operarios que tocan estos tramos.
+/** Los días (YYYY-MM-DD, hora del taller) y operarios que tocan estos tramos, y
+ *  las claves de sus bonos (ver `claveBonoRps`).
  *
  *  Es por lo que se pregunta a OLANET: `sch_RPS_bonos` está indexada por día y
  *  tiene medio millón de filas, así que se acota por ahí y luego se cruza en
  *  memoria por la clave exacta del bono. Preguntar bono a bono serían decenas
- *  de consultas por vuelta para no traer más información. */
+ *  de consultas por vuelta para no traer más información.
+ *
+ *  Las claves son para lo que viene después: por día y operario salen también
+ *  los bonos ya sellados y los del terminal viejo, y esos no hay que buscarlos
+ *  en RPS (ver `bonosTraspasados`). */
 export function diasYOperariosDe(
   intervalos: readonly Intervalo[],
   codigosRps: Readonly<Record<string, string>>,
-): { dias: string[]; operarios: string[] } {
+): { dias: string[]; operarios: string[]; claves: Set<string> } {
   const dias = new Set<string>();
   const operarios = new Set<string>();
+  const claves = new Set<string>();
   for (const iv of intervalos) {
     if (iv.fin === null) continue;
     let bonos;
@@ -64,7 +70,8 @@ export function diasYOperariosDe(
     for (const b of bonos) {
       dias.add(b.ini);
       operarios.add(b.operario);
+      claves.add(claveBonoRps(b));
     }
   }
-  return { dias: [...dias].sort(), operarios: [...operarios].sort() };
+  return { dias: [...dias].sort(), operarios: [...operarios].sort(), claves };
 }

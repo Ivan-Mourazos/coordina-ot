@@ -74,6 +74,7 @@ describe("diasYOperariosDe", () => {
     expect(diasYOperariosDe([a, b], COD)).toEqual({
       dias: ["2026-08-03", "2026-08-04"],
       operarios: ["120", "195"],
+      claves: claves(a, b),
     });
   });
 
@@ -85,6 +86,6 @@ describe("diasYOperariosDe", () => {
   it("los tramos abiertos y los que no se pueden traducir no piden nada", () => {
     const abierto = iv("2026-08-03T08:00:00Z", null, ["0231245:1"]);
     const ajeno = iv("2026-08-03T08:00:00Z", "2026-08-03T08:30:00Z", ["0231245:1"], "nadie");
-    expect(diasYOperariosDe([abierto, ajeno], COD)).toEqual({ dias: [], operarios: [] });
+    expect(diasYOperariosDe([abierto, ajeno], COD)).toEqual({ dias: [], operarios: [], claves: new Set() });
   });
 });

@@ -260,11 +260,17 @@ describe("confirmarTraspasos", () => {
     );
 
     expect(await worker.confirmarTraspasos()).toBe(1);
+    // Se pregunta solo por lo que está sin sellar, no por todo lo de esos días.
+    const pedidas = new Set(bonosTraspasados.mock.calls.flatMap((c) => [...(c[3] as Set<string>)]));
+    for (const b of bonosDe([suyo, otro], COD_RPS_POR_OPERARIO)) expect(pedidas).toContain(claveBonoRps(b));
     expect(await cuenta("angel")).toBe(0);
     expect(await cuenta("adrian")).toBe(1);
 
-    // Segunda vuelta: no vuelve a sellar lo mismo.
+    // Segunda vuelta: no vuelve a sellar lo mismo, ni a preguntar por ello.
+    bonosTraspasados.mockClear();
     expect(await worker.confirmarTraspasos()).toBe(0);
+    const luego = new Set(bonosTraspasados.mock.calls.flatMap((c) => [...(c[3] as Set<string>)]));
+    for (const b of bonosDe([suyo], COD_RPS_POR_OPERARIO)) expect(luego).not.toContain(claveBonoRps(b));
     delete process.env.FICHAJE_OLANET;
   });
 });
