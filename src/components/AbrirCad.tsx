@@ -11,7 +11,7 @@ interface RespuestaCad {
 }
 
 const CLASE_BOTON =
-  "chip-3d flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold text-text disabled:cursor-default disabled:opacity-50";
+  "chip-3d flex flex-auto items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold text-text disabled:cursor-default disabled:opacity-50";
 
 export function AbrirCad({ pedido }: { pedido: string }) {
   const [datos, setDatos] = useState<RespuestaCad | null>(null);

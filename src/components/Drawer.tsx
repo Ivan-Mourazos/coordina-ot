@@ -816,12 +816,12 @@ export function Drawer({
           // en el Historial (Iván, 08/11/2026). De color sólido, a propósito:
           // escondido entre las acciones de cada OF no lo encontraba nadie.
           acciones={
-            <div className="flex items-center gap-2">
+            <>
               {!soloLectura && (
                 <PedirVisita pedido={pedido} operarios={operarios} miId={miId} onPedida={() => setVisitasPedidas((n) => n + 1)} />
               )}
               <AtajosPedido codigo={pedido.codigo} plantear={plantear} buscarEnAcopla={!soloLectura} />
-            </div>
+            </>
           }
         />
       }

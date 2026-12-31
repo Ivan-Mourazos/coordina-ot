@@ -286,7 +286,9 @@ export function CabeceraFicha({
   /** Rótulo corto encima y valor debajo («Entrega» / «Madrid»). */
   datos?: readonly { k: string; v: ReactNode; aLaDerecha?: boolean }[];
   familias?: readonly string[];
-  /** Los atajos (Plantear, Abrir, Pedir visita), en el bloque de datos. */
+  /** Los atajos (Plantear, Abrir, Pedir visita), en el bloque de datos.
+   *  Sueltos, sin caja propia, y cada botón con `flex-auto justify-center`:
+   *  la fila la pone la cabecera y los reparte cuando van en su línea. */
   acciones?: ReactNode;
   /** Lo que apuntó el comercial. En la cabecera y en UNA línea (Iván,
    *  01/12/2026): casi siempre es el mismo texto legal, pero a veces trae lo
@@ -322,10 +324,14 @@ export function CabeceraFicha({
               Solo si ni con la población recortada caben (un estado largo y
               dos botones) bajan a su línea: antes se montaban encima de
               «Entrega» (31/12/2026). Lo decide `w-min`: la lista pide lo que
-              mide con la población en su mínimo, y luego crece. */}
-          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
+              mide con la población en su mínimo, y luego crece.
+              En su línea se reparten TODO el ancho, en vez de quedar apiñados
+              a la derecha con media línea vacía. De eso va el 999 contra 1:
+              juntos, el hueco es de los datos; solos, de los botones. Uno
+              solo no se estira: sería una barra de lado a lado. */}
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           {datos.length > 0 && (
-            <dl className="flex w-min min-w-0 flex-auto gap-x-4">
+            <dl className="flex w-min min-w-0 shrink grow-[999] gap-x-4">
               {datos.map(({ k, v, aLaDerecha }) => (
                 // Solo cede la población, que es lo único largo.
                 <div key={k} className={`${k === "Entrega" ? "w-18 min-w-0 max-w-max grow" : "w-max shrink-0"} ${aLaDerecha ? "ml-auto" : ""}`}>
@@ -340,7 +346,11 @@ export function CabeceraFicha({
               ))}
             </dl>
           )}
-          {acciones && <div className="ml-auto shrink-0">{acciones}</div>}
+          {acciones && (
+            <div className={`ml-auto flex max-w-full shrink-0 flex-wrap items-center justify-end gap-2 empty:hidden [&>:only-child]:flex-none ${datos.length > 0 ? "grow" : ""}`}>
+              {acciones}
+            </div>
+          )}
           </div>
           {conComentarios && (
             <div className={datos.length > 0 || acciones ? "mt-1.5 border-t border-border pt-1" : ""}>

@@ -73,7 +73,7 @@ export function AtajosPedido({
   const guardado = useGuardadoEnAcopla(codigo, buscarEnAcopla && !segunOfs);
   const plantear = segunOfs ?? (guardado ? botonAbrirAcopla(codigo) : null);
   return (
-    <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+    <>
       {plantear && (
         <a
           href={plantear.url}
@@ -86,7 +86,7 @@ export function AtajosPedido({
             abrirEnPlanteamientos(plantear.url);
           }}
           title={BOTON_PLANTEAR[plantear.modo].ayuda}
-          className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold ${BOTON_PLANTEAR[plantear.modo].color}`}
+          className={`flex flex-auto items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold ${BOTON_PLANTEAR[plantear.modo].color}`}
         >
           {/* El logo de Planteamientos, en blanco sobre el color del botón. */}
           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -96,6 +96,6 @@ export function AtajosPedido({
         </a>
       )}
       <AbrirCad key={`cad:${codigo}`} pedido={codigo} />
-    </div>
+    </>
   );
 }

@@ -48,7 +48,7 @@ export function PedirVisita({ pedido, operarios, miId, onPedida }: {
   return (
     <>
       <button type="button" onClick={() => setAbierta(true)}
-        className="rounded-full bg-surface-2 px-3 py-1.5 text-xs font-semibold text-text hover:bg-[var(--hero-relleno-encima)]">
+        className="chip-3d flex-auto rounded-lg px-3 py-1.5 text-center text-xs font-semibold text-text">
         Pedir visita
       </button>
       {abierta && (
