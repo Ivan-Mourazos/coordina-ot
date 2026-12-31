@@ -19,8 +19,14 @@ import { crearTurnos } from "../turnos";
 // ─── Tareas pendientes (hoja «comprobaciones_planificador») ──────────────────
 // «Bultos subidos, tareas pendientes»: OF con todas sus unidades subidas y
 // alguna tarea todavía sin acabar, sea una o sean varias (Belén, 10/11/2026:
-// antes eran dos listas y las quiso en una). Tal cual su Excel (1,6 s):
-// agrupando antes por OF tardaba más, 4,5 s.
+// antes eran dos listas y las quiso en una). Por pasos: las OF abiertas, sus
+// bultos, y solo entonces las tareas de las que lo tienen todo subido. En una
+// sola consulta, como en su Excel, SQL Server cruzaba antes todas las tareas:
+// 3,5-6 s contra 0,9-1,3 s, mismas filas (medido el 31/12/2026; en
+// diciembre, con la carga de cada día, la vieja llevaba 16 s de mediana).
+const BORRAR_TEMPORALES_BULTOS = ["abiertas", "subidas", "completas"]
+  .map((t) => `IF OBJECT_ID('tempdb..#${t}') IS NOT NULL DROP TABLE #${t};`)
+  .join("\n    ");
 async function tareasPendientes(pool: sql.ConnectionPool): Promise<FilaLista[]> {
   const r = await pool.request().query<{
     idTarea: string;
@@ -34,24 +40,40 @@ async function tareasPendientes(pool: sql.ConnectionPool): Promise<FilaLista[]> 
     situacion: string | null;
     fSol: Date | null;
   }>(`
+    SET NOCOUNT ON;
+    ${BORRAR_TEMPORALES_BULTOS}
+    SELECT mo.IDManufacturingOrder, mo.Quantity
+    INTO #abiertas
+    FROM dbo.CPRManufacturingOrder mo
+    JOIN dbo.CPRManufacturingOrderSituation mo_sit ON mo.IDMOSituation = mo_sit.IDManufacturingOrderSituation
+    JOIN dbo.STKArticle art ON mo.IDArticle = art.IDArticle
+    WHERE mo.CodCompany = '001' AND mo_sit.CodSituation < 6 AND art.CodArticle <> 'diseño';
+    SELECT e.IDManufacturingOrder, SUM(e.Quantity) AS cantidad
+    INTO #subidas
+    FROM dbo.CPRImputationEntryProduct e
+    WHERE e.CodCompany = '001' AND e.IDManufacturingOrder IN (SELECT IDManufacturingOrder FROM #abiertas)
+    GROUP BY e.IDManufacturingOrder;
+    SELECT a.IDManufacturingOrder
+    INTO #completas
+    FROM #abiertas a
+    LEFT JOIN #subidas s ON s.IDManufacturingOrder = a.IDManufacturingOrder
+    WHERE ISNULL(s.cantidad, 0) >= a.Quantity;
     SELECT task.IDMOTask AS idTarea, mo.CodManufacturingOrder AS [of], ped.CodOrder AS pedido,
            cli.Description AS cliente, mo.Priority AS prioridad, task.CodMOTask AS tarea,
            CAST(task.Description AS varchar(300)) AS descripcion, maq.CodMachine AS maquina,
            mo_sit.Description AS situacion, lin.ReceptionDemandDate AS fSol
-    FROM dbo.CPRMOTask task
-    JOIN dbo.CPRManufacturingOrder mo ON task.IDManufacturingOrder = mo.IDManufacturingOrder
+    FROM #completas c
+    JOIN dbo.CPRManufacturingOrder mo ON mo.IDManufacturingOrder = c.IDManufacturingOrder
     JOIN dbo.CPRManufacturingOrderSituation mo_sit ON mo.IDMOSituation = mo_sit.IDManufacturingOrderSituation
-    JOIN dbo.STKArticle art ON mo.IDArticle = art.IDArticle
+    JOIN dbo.CPRMOTask task ON task.IDManufacturingOrder = mo.IDManufacturingOrder
     JOIN dbo.CPRMOResourceMachine res ON res.IDMOTask = task.IDMOTask
     LEFT JOIN dbo.CPRMachine maq ON res.IDMachine = maq.IDMachine
     JOIN dbo.FACOrderLineSL lin ON mo.IDManufacturingOrder = lin.IDManufacturingOrder
     JOIN dbo.FACOrderSL ped ON lin.IDOrder = ped.IDOrder
     LEFT JOIN dbo.FACCustomer cli ON ped.IDCustomer = cli.IDCustomer
-    WHERE mo.CodCompany = '001' AND mo_sit.CodSituation < 6 AND task.PercentProgress < 100
-      AND art.CodArticle <> 'diseño' AND ped.CodOrder LIKE 'AR.%'
-      AND ISNULL((SELECT SUM(Quantity) FROM dbo.CPRImputationEntryProduct
-                   WHERE CodCompany = '001' AND IDManufacturingOrder = mo.IDManufacturingOrder), 0) >= mo.Quantity
-    ORDER BY mo.Priority, lin.ReceptionDemandDate, mo.CodManufacturingOrder, task.CodMOTask
+    WHERE task.PercentProgress < 100 AND ped.CodOrder LIKE 'AR.%'
+    ORDER BY mo.Priority, lin.ReceptionDemandDate, mo.CodManufacturingOrder, task.CodMOTask;
+    ${BORRAR_TEMPORALES_BULTOS}
   `);
   // Una fila por tarea aunque tenga varias máquinas, y con el mismo criterio
   // de «acabada» que la ficha del pedido: lo que OLANET ya dio por finalizado
@@ -1408,8 +1430,7 @@ export const CONSULTAS: Record<IdLista, (pool: sql.ConnectionPool) => Promise<Fi
   "instalaciones": (pool) => listaInstalaciones(pool),
 };
 
-/** Las listas cuestan de medio segundo a cuatro («bultos subidos, tareas
- *  pendientes»; reescribirla agrupando por OF tardaba aún más, 12-17 s). Para que
+/** Las listas cuestan de medio segundo a varios, según cómo esté RPS. Para que
  *  Belén no espere, se sirve lo último que se calculó y, si tiene más de
  *  FRESCA_MS, se recalcula POR DETRÁS para la siguiente vez (Iván, 10/11/2026:
  *  «las cargas de las listas deberíamos mejorarlas»). Pasado CADUCA_MS ya no
